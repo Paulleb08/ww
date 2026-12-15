@@ -1,0 +1,215 @@
+class_name DayNight
+extends Node
+## Cycle jour/nuit (soleil, lune, ciel nuageux, brume), météo pluvieuse (particules, chaussée mouillée,
+## adhérence des véhicules), paramètres globaux des shaders `night` et `wetness`, et rendu réaliste :
+## tonemapping ACES, bloom des sources lumineuses, occlusion ambiante, éclairage indirect (SSIL, SDFGI
+## en Ultra), brume volumétrique légère, flou de profondeur au loin.
+## Quatre niveaux de qualité (menu pause) pour tenir 60 i/s selon la machine.
+
+## Partagé avec les lumières créées après coup (phares des véhicules spawnés plus tard).
+static var lights_on: bool = false
+
+const DAY_TOP := Color(0.33, 0.43, 0.58)
+const DAY_HORIZON := Color(0.68, 0.68, 0.66)
+const DUSK_TOP := Color(0.26, 0.28, 0.42)
+const DUSK_HORIZON := Color(0.86, 0.5, 0.3)
+const NIGHT_TOP := Color(0.03, 0.035, 0.065)
+const NIGHT_HORIZON := Color(0.15, 0.11, 0.08) # halo orangé de l'éclairage au sodium
+const RAIN_SKY := Color(0.36, 0.38, 0.41)
+const WET_GRIP: float = 0.65
+const QUALITY_NAMES: Array[String] = ["Bas", "Moyen", "Élevé", "Ultra"]
+const SKY_SHADER := "res://src/world/shaders/sky.gdshader"
+
+static var quality: int = 2
+
+@export var minutes_per_day: float = 24.0
+var hour: float = 18.5
+var raining: bool = false
+var wetness: float = 0.0
+var overcast: float = 0.0
+var night: float = 0.0
+
+var _sun: DirectionalLight3D
+var _env: Environment
+var _sky: ShaderMaterial
+var _attributes: CameraAttributesPractical
+var _time: float = 0.0
+var _rain: GPUParticles3D
+var _weather_timer: float = 300.0
+var _grip_timer: float = 0.0
+
+
+## 1 à midi, 0 à 6 h / 18 h, -1 à minuit.
+static func sun_height(h: float) -> float:
+	return sin((h - 6.0) / 12.0 * PI)
+
+
+static func night_factor(h: float) -> float:
+	return 1.0 - smoothstep(-0.12, 0.1, sun_height(h))
+
+
+
+func _ready() -> void:
+	_sky = ShaderMaterial.new()
+	_sky.shader = load(SKY_SHADER) as Shader
+	var sky := Sky.new()
+	sky.sky_material = _sky
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL # reflets du ciel mis à jour sur plusieurs images
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_SKY
+	_env.sky = sky
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR # teinte du ciel calculée dans _apply : stable quel que soit le pilote
+	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env.tonemap_exposure = 1.0
+	_env.sdfgi_cascades = 4 # Ultra : rebonds de lumière entre façades et chaussée
+	_env.sdfgi_min_cell_size = 0.4
+	_env.sdfgi_use_occlusion = true
+	_env.ssr_max_steps = 48 # reflets des flaques, de l'eau, des vitrines
+	_env.ssr_fade_out = 1.5
+	_env.ssao_radius = 1.4
+	_env.ssao_intensity = 2.4
+	_env.ssao_power = 1.6
+	_env.ssil_radius = 6.0
+	_env.ssil_intensity = 0.9
+	_env.glow_enabled = true # halo autour des sources lumineuses seulement
+	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	_env.glow_hdr_threshold = 1.1
+	_env.glow_bloom = 0.0
+	for level: int in 7:
+		_env.set_glow_level(level, 1.0 if level in [1, 2, 4] else 0.0)
+	_env.fog_enabled = true
+	_env.fog_sky_affect = 0.45
+	_env.fog_aerial_perspective = 0.35
+	_env.volumetric_fog_anisotropy = 0.6 # puits de lumière dans l'axe du soleil
+	_env.volumetric_fog_length = 200.0
+	_env.volumetric_fog_ambient_inject = 0.2
+	_attributes = CameraAttributesPractical.new()
+	_attributes.dof_blur_far_distance = 260.0
+	_attributes.dof_blur_far_transition = 260.0
+	_attributes.dof_blur_amount = 0.06
+	var world_env := WorldEnvironment.new()
+	world_env.environment = _env
+	world_env.camera_attributes = _attributes
+	add_child(world_env)
+	_sun = DirectionalLight3D.new()
+	_sun.shadow_enabled = true
+	_sun.shadow_blur = 1.5
+	_sun.light_angular_distance = 0.5 # pénombre douce
+	add_child(_sun)
+	set_quality(quality)
+	_build_rain()
+	_apply(true)
+
+
+## 0 Bas (FSR 75 %, ni SSAO ni SSR ni brume volumétrique), 1 Moyen, 2 Élevé (SSIL, flou au loin,
+## ombres à 250 m), 3 Ultra (illumination globale SDFGI : demande une puce Pro/Max).
+func set_quality(q: int) -> void:
+	quality = clampi(q, 0, QUALITY_NAMES.size() - 1)
+	_env.sdfgi_enabled = quality >= 3
+	_env.ssao_enabled = quality >= 1
+	_env.ssr_enabled = quality >= 1
+	_env.volumetric_fog_enabled = quality >= 1
+	_env.ssil_enabled = quality >= 2
+	_attributes.dof_blur_far_enabled = quality >= 2
+	_sun.directional_shadow_max_distance = [100.0, 160.0, 250.0, 300.0][quality]
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if quality == 0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	var vp := get_viewport()
+	if vp != null:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if quality == 0 else Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = 0.75 if quality == 0 else 1.0
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	advance(delta)
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		_rain.global_position = cam.global_position + Vector3.UP * 14.0
+
+
+func advance(delta: float) -> void:
+	hour = fmod(hour + delta * 24.0 / (minutes_per_day * 60.0), 24.0)
+	_weather_timer -= delta
+	if _weather_timer <= 0.0:
+		set_raining(not raining and randf() < 0.45)
+	overcast = move_toward(overcast, 1.0 if raining else 0.0, delta / 20.0)
+	wetness = move_toward(wetness, 1.0 if raining else 0.0, delta / (45.0 if raining else 240.0))
+	_grip_timer -= delta
+	if _grip_timer <= 0.0:
+		_grip_timer = 1.0
+		get_tree().call_group(&"vehicles", &"set", &"grip", lerpf(1.0, WET_GRIP, wetness))
+	_apply(false)
+
+
+func set_raining(on: bool) -> void:
+	raining = on
+	_weather_timer = randf_range(180.0, 480.0)
+
+
+func _apply(force: bool) -> void:
+	var s := sun_height(hour)
+	night = night_factor(hour)
+	var dusk := clampf(1.0 - absf(s) / 0.3, 0.0, 1.0) * (1.0 - overcast)
+	var top := DAY_TOP.lerp(DUSK_TOP, dusk).lerp(NIGHT_TOP, night)
+	var horizon := DAY_HORIZON.lerp(DUSK_HORIZON, dusk).lerp(NIGHT_HORIZON, night)
+	var grey := RAIN_SKY * lerpf(1.0, 0.12, night)
+	top = top.lerp(grey * 0.85, overcast * 0.8)
+	horizon = horizon.lerp(grey, overcast * 0.8)
+	_sky.set_shader_parameter(&"top_color", top)
+	_sky.set_shader_parameter(&"horizon_color", horizon)
+	_sky.set_shader_parameter(&"ground_color", horizon * 0.55)
+	_sky.set_shader_parameter(&"cloud_shadow", horizon.lerp(Color(0.32, 0.33, 0.36), 0.5) * lerpf(1.0, 0.6, overcast))
+	_sky.set_shader_parameter(&"cloud_light", Color(1.0, 0.95, 0.86).lerp(Color(1.0, 0.62, 0.38), dusk))
+	_sky.set_shader_parameter(&"coverage", lerpf(0.38, 0.95, overcast))
+	_sky.set_shader_parameter(&"night", night)
+	_sky.set_shader_parameter(&"time", _time)
+
+	var daylight := s > -0.08 # sinon la même lumière joue la lune, à l'opposé
+	var elevation := asin(clampf(absf(s), 0.0, 1.0))
+	_sun.rotation = Vector3(-maxf(elevation, 0.06), hour / 24.0 * TAU + (0.0 if daylight else PI), 0.0)
+	_sun.light_color = Color(1.0, 0.94, 0.84).lerp(Color(1.0, 0.55, 0.3), dusk) if daylight else Color(0.55, 0.63, 0.85)
+	_sun.light_energy = (lerpf(0.2, 1.3, smoothstep(-0.08, 0.35, s)) if daylight else 0.12) * (1.0 - 0.65 * overcast)
+	_env.ambient_light_color = top.lerp(horizon, 0.5).lerp(Color(0.3, 0.24, 0.17), night * 0.6) # halo sodium diffus la nuit
+	_env.ambient_light_energy = lerpf(1.0, 0.45, night) * (1.0 - 0.25 * overcast)
+	_env.fog_light_color = horizon
+	_env.fog_density = 0.0007 + 0.0045 * overcast
+	_env.volumetric_fog_albedo = Color(0.9, 0.9, 0.9)
+	_env.volumetric_fog_density = (0.0015 + 0.008 * overcast) * lerpf(1.0, 0.6, night) # légère brume, dense sous la pluie
+	_env.glow_intensity = lerpf(0.5, 1.1, night)
+	RenderingServer.global_shader_parameter_set(&"night", night)
+	RenderingServer.global_shader_parameter_set(&"wetness", wetness)
+
+	var want_lights := night > 0.45
+	if force or want_lights != lights_on:
+		lights_on = want_lights
+		get_tree().call_group(&"night_lights", &"set_visible", lights_on)
+	_rain.emitting = raining and overcast > 0.25
+	_rain.amount_ratio = overcast
+
+
+func _build_rain() -> void:
+	var process := ParticleProcessMaterial.new()
+	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	process.emission_box_extents = Vector3(25.0, 0.5, 25.0)
+	process.direction = Vector3(0.1, -1.0, 0.0)
+	process.spread = 4.0
+	process.initial_velocity_min = 22.0
+	process.initial_velocity_max = 28.0
+	var drop := QuadMesh.new()
+	drop.size = Vector2(0.02, 0.55)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.75, 0.8, 0.88, 0.35)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	drop.material = mat
+	_rain = GPUParticles3D.new()
+	_rain.process_material = process
+	_rain.draw_pass_1 = drop
+	_rain.amount = 5000
+	_rain.lifetime = 1.0
+	_rain.local_coords = false
+	_rain.emitting = false
+	_rain.visibility_aabb = AABB(Vector3(-30.0, -40.0, -30.0), Vector3(60.0, 50.0, 60.0))
+	add_child(_rain)

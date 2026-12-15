@@ -1,0 +1,367 @@
+extends Node
+## Auto-test headless (jalons 1 à 4) :
+##   godot --headless --path . res://tests/selftest.tscn
+## Logique pure (direction, boîte, couple, feux, jour/nuit, paliers de recherche), génération des villes
+## (carrefours dégagés, fleuves, ponts), audio (stations de radio, bruitages), puis simulation :
+## conduite, choc, tir, franchissement, couverture, trottoir, pluie, voiture PNJ au feu rouge,
+## ragdoll, piéton renversé, interpellation, tirs de la police, car-jacking, avis de recherche semé ;
+## missions (positions sur la chaussée, déroulé complet, truands, fuyard, échec au chrono, sauvegarde),
+## téléphone, menu pause.
+## Code de sortie 1 en cas d'échec.
+
+var _failures: int = 0
+var _frame: int = 0
+var _main: Node3D
+var _world: World
+var _player: Player
+var _car: Vehicle
+var _peak_speed: float = 0.0
+var _police: Police
+var _traffic: Traffic
+var _ai_car: Vehicle
+var _victim: Pedestrian
+var _cop: Pedestrian
+var _busted: bool = false
+var _missions: Missions
+
+
+func _ready() -> void:
+	seed(7) # tirs de la police reproductibles
+	_check(Police.level_for_heat(0.0) == 0 and Police.level_for_heat(1.0) == 1 and Police.level_for_heat(6.0) == 2 and Police.level_for_heat(500.0) == 5, "recherche : paliers de chaleur → étoiles")
+	var tiers: Array[String] = []
+	for t: Dictionary in Police.TIERS:
+		tiers.append(t["name"])
+	_check(tiers == ["Police municipale", "Police nationale", "BAC", "BRI", "GIGN"], "recherche : unités par étoile")
+	_check(Sfx.stream(&"siren").loop_mode == AudioStreamWAV.LOOP_FORWARD and Sfx.stream(&"shot").data.size() > 1000, "bruitages synthétisés (sirène en boucle)")
+	_check(is_equal_approx(GameInput.shape_steer(1.0), 1.0), "direction : pleine déflexion = 1")
+	_check(GameInput.shape_steer(0.5) < 0.5 and GameInput.shape_steer(-0.5) < -0.3, "direction : courbe douce et symétrique")
+	_check(Vehicle.pick_gear(1, 6500.0) == 2 and Vehicle.pick_gear(3, 2000.0) == 2 and Vehicle.pick_gear(5, 7000.0) == 5, "boîte : montée/descente/plafond")
+	_check(Vehicle.engine_torque(4200.0) == Vehicle.PEAK_TORQUE and Vehicle.engine_torque(900.0) > 0.0, "moteur : courbe de couple")
+	_check(World.signal_state(0, 5.0) == World.Light.GREEN and World.signal_state(1, 5.0) == World.Light.RED, "feux : un axe vert, l'autre rouge")
+	_check(World.signal_state(0, 13.0) == World.Light.AMBER and World.signal_state(1, 20.0) == World.Light.GREEN, "feux : orange puis alternance")
+	_check(Hud._thousands(12500) == "12 500" and Hud._thousands(300) == "300", "HUD : argent formaté")
+	_check(MissionData.story().size() >= 12, "histoire : %d missions" % MissionData.story().size())
+	_check(DayNight.night_factor(0.0) > 0.99 and DayNight.night_factor(12.0) < 0.01, "jour/nuit : minuit noir, midi clair")
+	_main = (load("res://src/core/main.tscn") as PackedScene).instantiate()
+	_main.set("show_title", false)
+	add_child(_main)
+
+
+func _physics_process(_delta: float) -> void:
+	_frame += 1
+	match _frame:
+		30:
+			_player = _main.get("player")
+			_check_world()
+			_police = _main.get("police")
+			_traffic = _main.get("traffic")
+			_police.busted.connect(func() -> void: _busted = true)
+			_missions = _main.get("missions")
+			_missions.process_mode = Node.PROCESS_MODE_DISABLED # pas de mission déclenchée par les tests J1-J3
+			_missions.save_path = "user://selftest_save.json"
+			for v: Node in get_tree().get_nodes_in_group(&"vehicles"):
+				if (v as Vehicle).ai == null:
+					_car = v
+					break
+			_car.global_transform = Transform3D(Basis(), World.TEST_AREA + Vector3(0.0, 0.6, 0.0))
+			_player.global_position = World.TEST_AREA + Vector3(2.0, 0.0, 0.0)
+			_wall(Vector3(3.0, 1.0, 0.4), World.TEST_AREA + Vector3(40.0, 0.5, -1.0)) # muret
+			_wall(Vector3(6.0, 3.0, 0.5), World.TEST_AREA + Vector3(60.0, 1.5, -1.5)) # mur haut
+			_wall(Vector3(6.0, 0.15, 20.0), World.TEST_AREA + Vector3(80.0, 0.075, -12.0)) # trottoir
+		31:
+			_check(_player._try_enter_vehicle() and _player.vehicle == _car, "entrée dans le véhicule")
+			Input.action_press(&"veh_accelerate")
+		331: # 5 s plein gaz
+			_peak_speed = _car.forward_speed()
+			print("  vitesse après 5 s : %.1f km/h, rapport %d, %.0f tr/min" % [_peak_speed * 3.6, _car.gear, _car.rpm])
+			_check(_peak_speed > 15.0 and _car.gear >= 2, "accélération + passage de rapports")
+			Input.action_release(&"veh_accelerate")
+			Input.action_press(&"veh_brake")
+		391: # 1 s de freinage
+			print("  vitesse après 1 s de frein : %.1f km/h" % [_car.forward_speed() * 3.6])
+			_check(_car.forward_speed() < _peak_speed - 4.0, "freinage")
+			Input.action_release(&"veh_brake")
+			_check(_car.body_health == 100.0, "pas de dégâts sans choc")
+			_wall(Vector3(10.0, 4.0, 1.0), _car.global_position + _car.global_basis.z * 8.0 + Vector3.UP * 2.0)
+			_car.linear_velocity = _car.global_basis.z * 20.0
+		451:
+			print("  après choc frontal à 72 km/h : moteur %.0f %%, carrosserie %.0f %%" % [_car.engine_health, _car.body_health])
+			_check(_car.engine_health < 100.0 and _car.body_health < 100.0, "dégâts localisés (avant = moteur)")
+			_player.exit_vehicle()
+			_check(_player.vehicle == null and _car.driver == null, "sortie du véhicule")
+		460:
+			_player._try_fire()
+			_check(_player.mag[1] == 14, "tir pistolet consomme une balle")
+			_player.global_position = World.TEST_AREA + Vector3(40.0, 0.0, 0.0)
+			_player.rotation.y = 0.0
+		470:
+			_check(_player._try_vault(Vector3.FORWARD), "franchissement déclenché")
+		530:
+			_check(_player.global_position.z < World.TEST_AREA.z - 1.3, "muret franchi")
+			_player.global_position = World.TEST_AREA + Vector3(60.0, 0.0, 0.0)
+			_player.rotation.y = 0.0
+		540:
+			_player._toggle_cover()
+			_check(_player.in_cover, "mise à couvert")
+			_player.in_cover = false
+			_player.global_position = World.TEST_AREA + Vector3(80.0, 0.0, 0.0)
+			_player.rig.yaw = 0.0
+			Input.action_press(&"move_forward")
+		640:
+			Input.action_release(&"move_forward")
+			_check(_player.global_position.y > 0.1, "monte sur le trottoir (y = %.2f)" % _player.global_position.y)
+			var dn := _world.day_night
+			dn.set_raining(true)
+			dn.advance(60.0)
+			_check(dn.wetness > 0.99 and _car.grip < 0.7, "pluie : chaussée mouillée, adhérence %.2f" % _car.grip)
+		650:
+			_check_radio()
+			var nantes := _world.cities[0]
+			_check(not nantes.can_drive(Vector2i(1, 7), Vector2i(1, 8)) and nantes.can_drive(Vector2i(3, 7), Vector2i(3, 8)), "navigation : la Loire ne se traverse que par les ponts")
+			var step := nantes.route_step(Vector2i(1, 7), Vector2i(1, 9))
+			_check(step != Vector2i(1, 7) and step != Vector2i(1, 8), "itinéraire : contourne le fleuve par un pont (premier pas %s)" % step)
+			_player.global_position = World.TEST_AREA + Vector3(100.0, 0.0, 30.0)
+			_world.signal_time = 15.0 # rouge pour les rues est-ouest pendant 15 s
+			_ai_car = _traffic.spawn_car(nantes, Vector2i(7, 10), Vector2i(1, 0), Color.WHITE, AIDriver.Mode.CRUISE)
+		1250:
+			var local := _world.cities[0].to_local(_ai_car.global_position)
+			print("  voiture PNJ au feu rouge : x = %.1f (ligne d'arrêt 581.5), %.1f km/h" % [local.x, _ai_car.forward_speed() * 3.6])
+			_check(local.x > 560.0 and local.x < 588.0 and absf(_ai_car.forward_speed()) < 1.0 and _ai_car.global_basis.y.y > 0.9, "circulation : arrêt au feu rouge, sur sa voie")
+			_victim = _spawn_ped(World.TEST_AREA + Vector3(120.0, 0.0, 0.0), -1)
+		1260:
+			var before := _police.level
+			_victim.apply_damage(100.0, _victim.global_position + Vector3.UP)
+			_check(_police.level >= 2 and _police.level > before - 1, "meurtre d'un passant : 2 étoiles (%d)" % _police.level)
+		1320:
+			var corpse := get_tree().get_nodes_in_group(&"corpses")[0] as Node3D
+			var bodies: Array[RigidBody3D] = []
+			for c: Node in corpse.get_children():
+				if c is RigidBody3D:
+					bodies.append(c)
+			var spread := bodies[0].global_position.distance_to(bodies[1].global_position) if bodies.size() == 6 else INF
+			_check(bodies.size() == 6 and spread < 1.0 and bodies[0].global_position.y < 1.0, "ragdoll : 6 membres articulés au sol (tête à %.2f m du torse)" % spread)
+			_victim = _spawn_ped(World.TEST_AREA + Vector3(150.0, 0.0, 0.0), -1)
+			_car.global_transform = Transform3D(Basis(), World.TEST_AREA + Vector3(150.0, 0.6, -25.0))
+			_car.linear_velocity = Vector3(0.0, 0.0, 15.0)
+		1460:
+			_check(not is_instance_valid(_victim), "piéton renversé par une voiture → ragdoll")
+			_police.clear()
+			_police.report(Police.Crime.SHOTS)
+			_cop = _spawn_ped(_player.global_position + Vector3(3.0, 0.0, 0.0), 0)
+			_cop.chase(_player)
+		1700:
+			_check(_busted and _police.level == 0, "1 étoile : interpellation par la Police municipale")
+			if is_instance_valid(_cop): # recyclé par la circulation si le joueur s'est éloigné
+				_cop.queue_free()
+			_player.global_position = World.TEST_AREA + Vector3(200.0, 0.0, 0.0)
+			_player.health = 100.0
+			_police.report(Police.Crime.MURDER)
+			_cop = _spawn_ped(_player.global_position + Vector3(10.0, 0.0, 0.0), 4)
+			_cop.chase(_player)
+		1850:
+			_check(_ai_car.ai.node != Vector2i(8, 10) and _ai_car.global_position.y > -0.5, "circulation : repart au vert et franchit le carrefour")
+		1950:
+			_check(_player.health < 100.0 and not _player.dead, "2 étoiles : le GIGN ouvre le feu (santé %d)" % _player.health)
+			if is_instance_valid(_cop): # recyclé par la circulation si le joueur s'est éloigné
+				_cop.queue_free()
+			_police.clear()
+			var stolen := Vehicle.new()
+			_main.add_child(stolen)
+			stolen.global_transform = Transform3D(Basis(), _player.global_position + Vector3(0.0, 0.6, 3.0))
+			var ai := AIDriver.new()
+			ai.mode = AIDriver.Mode.STOP
+			stolen.add_child(ai)
+		1955:
+			var peds := get_tree().get_nodes_in_group(&"pedestrians").size()
+			_check(_player._try_enter_vehicle() and _player.vehicle.ai == null, "car-jacking : le conducteur PNJ est éjecté")
+			_check(get_tree().get_nodes_in_group(&"pedestrians").size() == peds + 1 and _police.level == 1, "car-jacking : le conducteur s'enfuit, 1 étoile")
+			var radio: Radio = _main.get("radio")
+			var first := radio.station
+			radio.next_station()
+			_check(first >= 0 and radio.station != first, "autoradio : allumé en montant, X change de station")
+			_player.exit_vehicle()
+			_check(radio.station == -1, "autoradio : coupé en descendant")
+		1960:
+			_player.global_position += Vector3(0.0, 0.0, 150.0) # hors de la zone de recherche
+		2100:
+			_check(_police.level == 1, "toujours recherché juste après avoir quitté la zone")
+		2500: # Police.evade_time(1) = 8 s hors de vue et hors zone
+			_check(_police.level == 0, "avis de recherche semé hors de vue")
+			_check_mission_places()
+			_check_phone_and_menu()
+			_missions.process_mode = Node.PROCESS_MODE_INHERIT
+			if _player.vehicle != null:
+				_player.exit_vehicle()
+			_missions.start_story()
+			_check(_missions.step["do"] == "talk" and String(_missions.active["title"]) == "Retour au pays", "mission 1 : lancée, dialogue")
+			_missions.set("_talk_time", 0.0)
+		2505:
+			_check(_missions.step["do"] == "car" and is_instance_valid(_missions.mission_car), "mission 1 : voiture d'Erwan posée")
+			_player.enter_vehicle(_missions.mission_car)
+		2510:
+			_check(_missions.step["do"] == "deliver" and _missions.goal != Vector3.INF and _missions.time_left > 100.0, "mission 1 : livraison chronométrée")
+			_missions.mission_car.global_position = _missions.goal + Vector3.UP * 0.6
+			_missions.mission_car.linear_velocity = Vector3.ZERO
+		2530:
+			_check(_missions.active.is_empty() and _missions.story_index == 1 and _missions.money == 300, "mission 1 réussie : +300 €")
+			_check(_missions.sms.size() == 1 and Missions.has_save(_missions.save_path), "SMS reçu, partie sauvegardée")
+			_missions.money = 0
+			_missions.story_index = 0
+			_check(_missions.load_game() and _missions.money == 300 and _missions.story_index == 1, "sauvegarde relue")
+			_player.exit_vehicle()
+			_check(_missions.start_side_job(2), "boulot annexe : contrat lancé")
+			_player.global_position = _missions.goal
+		2540:
+			_check(_missions.step["do"] == "kill" and _missions.targets.size() == 3 and (_missions.targets[0] as Pedestrian).gang, "contrat : 3 truands armés")
+			for t: Node3D in _missions.targets:
+				(t as Pedestrian).apply_damage(200.0, t.global_position + Vector3.UP)
+		2550:
+			_check(_missions.step["do"] == "lose" and _police.level >= 2, "contrat : cibles abattues, police alertée")
+			_police.clear()
+		2560:
+			_check(_missions.active.is_empty() and _missions.jobs_done == 1 and _missions.money == 1300, "contrat réussi : +1000 €")
+			_missions.start_side_job(1)
+			_missions.time_left = 0.01
+		2570:
+			_check(_missions.active.is_empty() and _missions.jobs_done == 1, "livraison : échec au chrono")
+			_missions.story_index = 4 # « Grand cru » : fuyard à Bordeaux
+			_player.global_position = _missions.next_start()
+			_missions.start_story()
+			_missions.set("_talk_time", 0.0)
+		2580:
+			var runner: Vehicle = null
+			if not _missions.targets.is_empty():
+				runner = _missions.targets[0] as Vehicle
+			_check(_missions.step["do"] == "destroy" and runner != null and runner.ai.reckless, "Grand cru : voiture des voleurs en fuite")
+			if runner != null:
+				runner.engine_health = 0.0
+		2600:
+			_check(_missions.active.is_empty() and _missions.story_index == 5 and _missions.money == 2500, "Grand cru : voiture détruite, mission réussie (+1200 €)")
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(_missions.save_path))
+			print("selftest : %s" % ("OK" if _failures == 0 else "%d échec(s)" % _failures))
+			get_tree().quit(1 if _failures > 0 else 0)
+
+
+func _check_world() -> void:
+	_world = _main.get("world")
+	_check(_world.cities.size() == 4, "4 villes générées")
+	var space := _world.get_world_3d().direct_space_state
+	for c: CityGenerator in _world.cities:
+		var blocked := 0
+		var probes := 0
+		for k: int in c.blocks + 1:
+			for l: int in c.blocks + 1:
+				var p := Vector2(c.street_x(k) + c.street * 0.5, c.street_x(l) + c.street * 0.5)
+				if c.is_water(p) or c.is_clear(p):
+					continue
+				probes += 1
+				if not _is_road(space, c.to_global(Vector3(p.x, 0.0, p.y))):
+					blocked += 1
+		_check(c.building_count > 80, "%s : %d bâtiments" % [c.name, c.building_count])
+		_check(blocked == 0, "%s : %d/%d carrefours dégagés" % [c.name, probes - blocked, probes])
+		_check(_is_road(space, c.spawn_point()), "%s : point d'apparition sur la chaussée" % c.name)
+	var nantes := _world.cities[0]
+	_check(nantes.is_water(Vector2(500.0, 550.0)) and not nantes.is_water(Vector2(500.0, 300.0)), "Nantes : la Loire au sud du centre")
+
+
+## Toutes les positions de l'histoire et des boulots tombent sur la chaussée.
+func _check_mission_places() -> void:
+	var space := _world.get_world_3d().direct_space_state
+	var bad := PackedStringArray()
+	var total := 0
+	for m: Dictionary in MissionData.story():
+		var places: Array = [[m["city"], m["start"]]]
+		for st: Dictionary in m["steps"]:
+			var ci: int = st.get("in", m["city"])
+			if st.has("at"):
+				places.append([ci, st["at"]])
+			for p: Vector2 in st.get("points", []):
+				places.append([ci, p])
+		for pl: Array in places:
+			total += 1
+			var c := _world.cities[int(pl[0])]
+			var at := c.street_point(pl[1])
+			var l := c.to_local(at)
+			if c.is_water(Vector2(l.x, l.z)) or c.is_clear(Vector2(l.x, l.z)) or not _is_road(space, at):
+				bad.append("%s %s" % [m["title"], pl[1]])
+	_check(bad.is_empty(), "missions : %d/%d positions sur la chaussée %s" % [total - bad.size(), total, ", ".join(bad)])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var ok := true
+	for c: CityGenerator in _world.cities:
+		for kind: int in 3:
+			var job := MissionData.side_job(kind, c, Vector2(c.size * 0.5, c.size * 0.5), rng)
+			for st: Dictionary in job["steps"]:
+				for p: Vector2 in ([st["at"]] if st.has("at") else []) + (st.get("points", []) as Array):
+					ok = ok and _is_road(space, c.street_point(p))
+	_check(ok, "boulots annexes : points sur la chaussée (4 villes × 3 types)")
+
+
+func _check_phone_and_menu() -> void:
+	var hud: Hud = _main.get("hud")
+	var phone := hud.phone
+	phone.open()
+	_check(phone.visible and _player.phone_open, "téléphone : ouvert, actions à pied suspendues")
+	phone.move(1)
+	phone.select()
+	_check(phone.page == "messages", "téléphone : menu Messages")
+	phone.back()
+	phone.select()
+	phone.call_contact(4)
+	_check(phone.page == "contacts", "téléphone : contacts, appel")
+	phone.back()
+	phone.back()
+	_check(not phone.is_open and not _player.phone_open, "téléphone : raccroché")
+	var menu: GameMenu = _main.get("menu")
+	menu.show_page("pause")
+	_check(get_tree().paused and menu.visible, "menu pause : jeu en pause")
+	menu.show_page("missions")
+	menu.close()
+	_check(not get_tree().paused and not menu.visible, "menu pause : reprise")
+
+
+func _check_radio() -> void:
+	var radio: Radio = _main.get("radio")
+	for i: int in Radio.STATIONS.size():
+		radio.tune(i)
+		var buf := radio.render(int(Radio.RATE))
+		var energy := 0.0
+		var peak := 0.0
+		for f: Vector2 in buf:
+			energy += f.x * f.x
+			peak = maxf(peak, absf(f.x))
+		var rms := sqrt(energy / buf.size())
+		_check(rms > 0.03 and peak <= 1.0 and not is_nan(rms), "radio %s : 1 s générée (RMS %.2f, crête %.2f)" % [Radio.STATIONS[i]["name"], rms, peak])
+	radio.tune(-1)
+
+
+func _spawn_ped(at: Vector3, tier: int) -> Pedestrian:
+	var ped := Pedestrian.new()
+	ped.tier = tier
+	_main.add_child(ped)
+	ped.global_position = at
+	return ped
+
+
+func _is_road(space: PhysicsDirectSpaceState3D, at: Vector3) -> bool:
+	var query := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 200.0, at + Vector3.DOWN * 10.0, 1, [_player.get_rid()])
+	var hit := space.intersect_ray(query)
+	if hit.is_empty() or absf((hit["position"] as Vector3).y) >= 0.05:
+		print("    sonde %s -> %s %s" % [at, hit.get("position"), hit.get("collider")])
+		return false
+	return true
+
+
+func _wall(size: Vector3, pos: Vector3) -> void:
+	var wall := StaticBody3D.new()
+	var col := CollisionShape3D.new()
+	col.shape = ProcMesh.box_shape(size)
+	wall.add_child(col)
+	_main.add_child(wall)
+	wall.global_position = pos
+
+
+func _check(ok: bool, label: String) -> void:
+	print(("  [ok]   " if ok else "  [FAIL] ") + label)
+	if not ok:
+		_failures += 1
