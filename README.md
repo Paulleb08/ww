@@ -74,6 +74,10 @@ Une mission échoue si Loïc meurt ou est arrêté, si le véhicule de mission e
 
 **Menus** : écran titre (Nouvelle partie, Continuer, Quitter) et pause sur Start ou Échap (Reprendre, Missions, Vibrations, Volume, Sauvegarder, Quitter). Ils se pilotent entièrement à la manette : croix ou stick pour se déplacer, A pour valider, B pour revenir. La sauvegarde est écrite dans `user://hexagone_save.json`, soit `~/Library/Application Support/Godot/app_userdata/HEXAGONE : DE LA LOIRE À LA SEINE/` sur Mac.
 
+## Télécharger (Mac)
+
+[`Hexagone_GTA.dmg.zip`](Hexagone_GTA.dmg.zip) (52 Mo) : double-cliquer pour obtenir `Hexagone_GTA.dmg`, l'ouvrir et glisser Hexagone sur Applications (voir *Installation sur Mac* ci-dessous).
+
 ## Build macOS (.dmg)
 
 ```bash
