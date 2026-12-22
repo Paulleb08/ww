@@ -1,42 +1,28 @@
-// Feuillage de platane : masses ajourées par bruit 3D (trous jusque dans les ombres), teinte variable.
+// Feuillage : rameaux en cartes texturées, découpe alpha, lumière traversante, balancement au vent.
 shader_type spatial;
-render_mode cull_disabled;
+render_mode cull_disabled, depth_prepass_alpha;
 
 global uniform float wetness;
-
-uniform vec3 leaf_dark : source_color = vec3(0.12, 0.2, 0.07);
-uniform vec3 leaf_light : source_color = vec3(0.33, 0.4, 0.13);
-
-varying vec3 wp;
-
-float hash3(vec3 p) {
-	p = fract(p * 0.3183099 + 0.1);
-	p *= 17.0;
-	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-
-float noise3(vec3 x) {
-	vec3 i = floor(x);
-	vec3 f = fract(x);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
+varying float shade;
 
 void vertex() {
-	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float gust = 0.6 + 0.4 * sin(TIME * 0.4 + w.x * 0.02);
+	VERTEX.xz += vec2(sin(TIME * 1.7 + w.x * 0.9 + w.y), cos(TIME * 1.4 + w.z * 0.8)) * 0.035 * gust * smoothstep(3.0, 9.0, VERTEX.y);
+	shade = mix(0.72, 1.18, fract(sin(dot(floor(MODEL_MATRIX[3].xz), vec2(3.1, 7.7))) * 917.0)) * mix(0.6, 1.1, smoothstep(3.5, 9.0, VERTEX.y));
 }
 
 void fragment() {
-	float n = noise3(wp * 2.6) * 0.6 + noise3(wp * 7.0) * 0.4;
-	ALPHA = smoothstep(0.4, 0.48, n);
-	ALPHA_SCISSOR_THRESHOLD = 0.5;
-	float tone = noise3(wp * 0.35);
-	vec3 base = mix(leaf_dark, leaf_light, clamp(tone * 1.2 - 0.1, 0.0, 1.0));
-	ALBEDO = base * (0.55 + 0.7 * n);
-	vec3 jitter = vec3(noise3(wp * 5.0), noise3(wp * 5.0 + 7.1), noise3(wp * 5.0 + 13.7)) - 0.5;
-	NORMAL = normalize(NORMAL + jitter * 1.4);
-	ROUGHNESS = mix(0.75, 0.35, wetness);
-	SPECULAR = 0.35;
-	BACKLIGHT = leaf_light * 0.45;
+	vec4 c = texture(tex, vec2(UV.x, UV.y));
+	ALPHA = c.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.42;
+	c.rgb = mix(vec3(dot(c.rgb, vec3(0.3, 0.6, 0.1))), c.rgb, 0.68);
+	ALBEDO = c.rgb * shade * 0.85;
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL; // normales sphériques posées par le générateur, identiques des deux côtés
+	}
+	ROUGHNESS = mix(0.62, 0.3, wetness);
+	SPECULAR = 0.08;
+	BACKLIGHT = c.rgb * vec3(0.75, 0.85, 0.35) * shade;
 }

@@ -1,5 +1,5 @@
 class_name CityData
-## Profils des quatre villes. Coordonnées locales en mètres depuis le coin nord-ouest de la tuile
+## Profils des cinq villes. Coordonnées locales en mètres depuis le coin nord-ouest de la tuile
 ## (x vers l'est, z vers le sud). La géographie réelle est compressée mais respectée :
 ## fleuves, côtes et monuments sont à leur place relative.
 ##
@@ -101,5 +101,31 @@ static func profiles() -> Array[Dictionary]:
 				{"type": "chateau_if", "pos": Vector2(130.0, 380.0)},
 			],
 			"spawn": Vector2(450.0, 270.0),
+		},
+		{
+			"id": &"lyon", "name": "Lyon",
+			"origin": Vector2(2000.0, -500.0), "size": 1000.0,
+			"pitch": 70.0, "street": 12.0, "ring": 24.0, "bridge_every": 2, "tree_every": 3,
+			"stone": Color(0.86, 0.72, 0.57), "roof": Color(0.62, 0.36, 0.27), "roof_kind": "gable", "tint_var": 0.1,
+			"style": "old_town",
+			"zones": [
+				{"rect": Rect2(304.0, 0.0, 292.0, 170.0), "style": "faubourg"}, # pentes de la Croix-Rousse
+				{"rect": Rect2(304.0, 170.0, 420.0, 566.0), "style": "haussmann"}, # Presqu'île
+				{"rect": Rect2(865.0, 500.0, 135.0, 500.0), "style": "grands_ensembles"},
+				{"rect": Rect2(304.0, 794.0, 292.0, 206.0), "style": "industrial"}, # Gerland, la Mulatière
+			],
+			# Saône à l'ouest, Rhône à l'est ; ils se rejoignent au sud de la Presqu'île.
+			"water": [Rect2(246.0, 0.0, 58.0, 794.0), Rect2(304.0, 736.0, 292.0, 58.0), Rect2(596.0, 0.0, 128.0, 1000.0)],
+			"bridges": true,
+			"landmarks": [
+				{"type": "fourviere", "pos": Vector2(100.0, 380.0), "clear": Rect2(36.0, 316.0, 128.0, 128.0)},
+				{"type": "saint_jean", "pos": Vector2(170.0, 485.0), "clear": Rect2(106.0, 456.0, 128.0, 58.0)},
+				{"type": "bellecour", "pos": Vector2(450.0, 590.0), "clear": Rect2(386.0, 526.0, 128.0, 128.0)},
+				{"type": "opera_lyon", "pos": Vector2(485.0, 205.0), "clear": Rect2(456.0, 176.0, 58.0, 58.0)},
+				{"type": "confluences", "pos": Vector2(520.0, 695.0), "clear": Rect2(456.0, 666.0, 128.0, 58.0)},
+				{"type": "part_dieu", "pos": Vector2(835.0, 415.0), "clear": Rect2(806.0, 386.0, 58.0, 58.0)},
+				{"type": "incity", "pos": Vector2(835.0, 345.0), "clear": Rect2(806.0, 316.0, 58.0, 58.0)},
+			],
+			"spawn": Vector2(400.0, 310.0),
 		},
 	]

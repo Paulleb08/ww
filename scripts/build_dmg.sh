@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construit Hexagone_GTA.dmg : auto-test → export Godot (macOS, universel, signé ad hoc)
+# Construit Hexagone_GTA.dmg : auto-test → export Godot (macOS Apple Silicon, signé ad hoc)
 # → Hexagone.app → image disque avec un raccourci vers /Applications (glisser-déposer).
 #
 # Usage : scripts/build_dmg.sh [--skip-tests]
@@ -55,7 +55,7 @@ cd "$ROOT"
 
 # --- Auto-test -----------------------------------------------------------------------------------
 if (( SKIP_TESTS == 0 )); then
-	step "Auto-test (jalons 1 à 4)"
+	step "Auto-test "
 	LOG="$(mktemp)"
 	if ! "$GODOT" --headless --path "$ROOT" res://tests/selftest.tscn >"$LOG" 2>&1; then
 		grep -E 'FAIL|SCRIPT ERROR|selftest :' "$LOG" >&2 || tail -n 20 "$LOG" >&2
@@ -66,7 +66,7 @@ if (( SKIP_TESTS == 0 )); then
 fi
 
 # --- Export --------------------------------------------------------------------------------------
-step "Export macOS (universel, signature ad hoc)"
+step "Export macOS (Apple Silicon)"
 rm -rf "$BUILD"
 mkdir -p "$BUILD/app" "$BUILD/dmg" "$OUT"
 "$GODOT" --headless --path "$ROOT" --export-release "macOS" "$BUILD/Hexagone.zip"
@@ -82,8 +82,12 @@ mv "$EXPORTED" "$BUILD/dmg/$APP"
 chmod +x "$BUILD/dmg/$APP/Contents/MacOS/"*
 if command -v codesign >/dev/null 2>&1; then
 	xattr -cr "$BUILD/dmg/$APP" 2>/dev/null || true
+	lipo "$BUILD/dmg/$APP/Contents/MacOS/Hexagone" -thin arm64 -output "$BUILD/arm64" && mv "$BUILD/arm64" "$BUILD/dmg/$APP/Contents/MacOS/Hexagone"
+	chmod +x "$BUILD/dmg/$APP/Contents/MacOS/Hexagone"
 	codesign --force --deep --sign - "$BUILD/dmg/$APP" # ad hoc : obligatoire sur Apple Silicon
-	codesign --verify --deep "$BUILD/dmg/$APP"
+	codesign --verify --deep --strict "$BUILD/dmg/$APP"
+else
+	python3 "$ROOT/scripts/sign_adhoc.py" "$BUILD/dmg/$APP" # la signature SHA-1 de Godot est refusée par macOS
 fi
 
 # --- Image disque --------------------------------------------------------------------------------

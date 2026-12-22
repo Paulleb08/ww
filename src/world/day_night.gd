@@ -11,8 +11,8 @@ static var lights_on: bool = false
 
 const DAY_TOP := Color(0.33, 0.43, 0.58)
 const DAY_HORIZON := Color(0.68, 0.68, 0.66)
-const DUSK_TOP := Color(0.26, 0.28, 0.42)
-const DUSK_HORIZON := Color(0.86, 0.5, 0.3)
+const DUSK_TOP := Color(0.30, 0.34, 0.46)
+const DUSK_HORIZON := Color(0.84, 0.62, 0.46)
 const NIGHT_TOP := Color(0.03, 0.035, 0.065)
 const NIGHT_HORIZON := Color(0.15, 0.11, 0.08) # halo orangé de l'éclairage au sodium
 const RAIN_SKY := Color(0.36, 0.38, 0.41)
@@ -61,7 +61,7 @@ func _ready() -> void:
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR # teinte du ciel calculée dans _apply : stable quel que soit le pilote
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 1.0
+	_env.tonemap_exposure = 1.02
 	_env.sdfgi_cascades = 4 # Ultra : rebonds de lumière entre façades et chaussée
 	_env.sdfgi_min_cell_size = 0.4
 	_env.sdfgi_use_occlusion = true
@@ -85,9 +85,9 @@ func _ready() -> void:
 	_env.volumetric_fog_length = 200.0
 	_env.volumetric_fog_ambient_inject = 0.2
 	_attributes = CameraAttributesPractical.new()
-	_attributes.dof_blur_far_distance = 260.0
-	_attributes.dof_blur_far_transition = 260.0
-	_attributes.dof_blur_amount = 0.06
+	_attributes.dof_blur_far_distance = 600.0
+	_attributes.dof_blur_far_transition = 600.0
+	_attributes.dof_blur_amount = 0.02
 	var world_env := WorldEnvironment.new()
 	world_env.environment = _env
 	world_env.camera_attributes = _attributes
@@ -153,7 +153,7 @@ func _apply(force: bool) -> void:
 	var dusk := clampf(1.0 - absf(s) / 0.3, 0.0, 1.0) * (1.0 - overcast)
 	var top := DAY_TOP.lerp(DUSK_TOP, dusk).lerp(NIGHT_TOP, night)
 	var horizon := DAY_HORIZON.lerp(DUSK_HORIZON, dusk).lerp(NIGHT_HORIZON, night)
-	var grey := RAIN_SKY * lerpf(1.0, 0.12, night)
+	var grey := RAIN_SKY * lerpf(1.0, 0.07, night)
 	top = top.lerp(grey * 0.85, overcast * 0.8)
 	horizon = horizon.lerp(grey, overcast * 0.8)
 	_sky.set_shader_parameter(&"top_color", top)
@@ -168,10 +168,10 @@ func _apply(force: bool) -> void:
 	var daylight := s > -0.08 # sinon la même lumière joue la lune, à l'opposé
 	var elevation := asin(clampf(absf(s), 0.0, 1.0))
 	_sun.rotation = Vector3(-maxf(elevation, 0.06), hour / 24.0 * TAU + (0.0 if daylight else PI), 0.0)
-	_sun.light_color = Color(1.0, 0.94, 0.84).lerp(Color(1.0, 0.55, 0.3), dusk) if daylight else Color(0.55, 0.63, 0.85)
-	_sun.light_energy = (lerpf(0.2, 1.3, smoothstep(-0.08, 0.35, s)) if daylight else 0.12) * (1.0 - 0.65 * overcast)
+	_sun.light_color = Color(1.0, 0.94, 0.84).lerp(Color(1.0, 0.64, 0.42), dusk) if daylight else Color(0.55, 0.63, 0.85)
+	_sun.light_energy = (lerpf(0.3, 1.6, smoothstep(-0.08, 0.35, s)) if daylight else 0.22) * (1.0 - 0.65 * overcast)
 	_env.ambient_light_color = top.lerp(horizon, 0.5).lerp(Color(0.3, 0.24, 0.17), night * 0.6) # halo sodium diffus la nuit
-	_env.ambient_light_energy = lerpf(1.0, 0.45, night) * (1.0 - 0.25 * overcast)
+	_env.ambient_light_energy = lerpf(1.75, 3.2, night) * (1.0 - 0.25 * overcast)
 	_env.fog_light_color = horizon
 	_env.fog_density = 0.0007 + 0.0045 * overcast
 	_env.volumetric_fog_albedo = Color(0.9, 0.9, 0.9)
@@ -197,11 +197,14 @@ func _build_rain() -> void:
 	process.initial_velocity_min = 22.0
 	process.initial_velocity_max = 28.0
 	var drop := QuadMesh.new()
-	drop.size = Vector2(0.02, 0.55)
+	drop.size = Vector2(0.009, 0.42)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.75, 0.8, 0.88, 0.35)
+	mat.albedo_color = Color(0.75, 0.8, 0.88, 0.22)
+	mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA # pas de goutte géante devant l'objectif
+	mat.distance_fade_min_distance = 1.5
+	mat.distance_fade_max_distance = 5.0
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
 	drop.material = mat
 	_rain = GPUParticles3D.new()

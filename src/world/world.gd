@@ -1,6 +1,6 @@
 class_name World
 extends Node3D
-## Monde ouvert de 8 × 8 km : les quatre villes, la campagne, la Méditerranée et les calanques,
+## Monde ouvert de 8 × 8 km : les cinq villes, la campagne, la Méditerranée et les calanques,
 ## les autoroutes qui les relient, le cycle jour/nuit et la synchronisation des feux tricolores.
 
 enum Light { GREEN, AMBER, RED }
@@ -10,6 +10,7 @@ const EXTENT: float = 4000.0
 const SEA_Z: float = 3000.0
 const SIGNAL_CYCLE: float = 30.0
 const HIGHWAY_WIDTH: float = 18.0
+const LAMP_LIGHTS: int = 36 # lumières de lampadaires actives, réparties autour de la caméra
 const TEST_AREA: Vector3 = Vector3(-3750.0, 0.0, -3750.0) # campagne déserte (auto-test)
 const SIGNAL_COLORS: Array[Color] = [Color(0.1, 1.0, 0.35), Color(1.0, 0.6, 0.05), Color(1.0, 0.08, 0.05)]
 ## [nom, entrée (bord de tuile), sortie (bord de tuile)] — chaque extrémité débouche sur un périphérique.
@@ -17,7 +18,8 @@ const HIGHWAYS: Array = [
 	["A11", Vector2(-2500.0, 0.0), Vector2(1000.0, -2250.0)], # Nantes → Paris
 	["A83", Vector2(-3200.0, 500.0), Vector2(-2700.0, 1500.0)], # Nantes → Bordeaux
 	["A10", Vector2(1300.0, -1500.0), Vector2(-2300.0, 1500.0)], # Paris → Bordeaux
-	["A6-A7", Vector2(2200.0, -1500.0), Vector2(2650.0, 2500.0)], # Paris → Marseille
+	["A6", Vector2(2200.0, -1500.0), Vector2(2450.0, -500.0)], # Paris → Lyon
+	["A7", Vector2(2850.0, 500.0), Vector2(2650.0, 2500.0)], # Lyon → Marseille
 	["A62-A9", Vector2(-2000.0, 2000.0), Vector2(2450.0, 2500.0)], # Bordeaux → Marseille
 ]
 
@@ -29,6 +31,8 @@ var _signal_mats: Array[Material] = []
 var _signal_state: PackedInt32Array = PackedInt32Array([-1, -1])
 var _body: StaticBody3D
 var _unit_box: BoxMesh = ProcMesh.box(Vector3.ONE)
+var _street_lights: Array[SpotLight3D] = []
+var _lamp_timer: float = 0.0
 
 
 ## Axe 0 = rues est-ouest, axe 1 = rues nord-sud ; jamais vert en même temps.
@@ -59,6 +63,18 @@ func _ready() -> void:
 	_build_countryside()
 	_build_highways()
 	_build_calanques()
+	for i: int in LAMP_LIGHTS:
+		var l := SpotLight3D.new()
+		l.rotation.x = -PI * 0.5
+		l.light_color = Color(1.0, 0.70, 0.40)
+		l.light_energy = 14.0
+		l.spot_range = 20.0
+		l.spot_angle = 68.0
+		l.spot_angle_attenuation = 0.7
+		l.light_volumetric_fog_energy = 0.6
+		l.visible = false
+		add_child(l)
+		_street_lights.append(l)
 	day_night = DayNight.new()
 	add_child(day_night)
 	_update_signals()
@@ -67,6 +83,28 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	signal_time += delta
 	_update_signals()
+	_lamp_timer -= delta
+	if _lamp_timer <= 0.0:
+		_lamp_timer = 0.4
+		_update_street_lights()
+
+
+## Place les lumières sur les lanternes les plus proches de la caméra : une par lampadaire serait trop cher.
+func _update_street_lights() -> void:
+	var cam := get_viewport().get_camera_3d()
+	var i := city_index_at(cam.global_position) if cam != null else -1
+	var near: Array[Vector4] = []
+	if DayNight.lights_on and i >= 0:
+		var at := cam.global_position - cam.global_basis.z * 25.0
+		for p: Vector3 in cities[i].lamps():
+			var d := p.distance_squared_to(at)
+			if d < 10000.0:
+				near.append(Vector4(p.x, p.y, p.z, d))
+		near.sort_custom(func(a: Vector4, b: Vector4) -> bool: return a.w < b.w)
+	for k: int in _street_lights.size():
+		_street_lights[k].visible = k < near.size()
+		if k < near.size():
+			_street_lights[k].global_position = Vector3(near[k].x, near[k].y, near[k].z)
 
 
 func city_index_at(pos: Vector3) -> int:
@@ -130,7 +168,7 @@ func _build_highways() -> void:
 		var mid := Vector3((a.x + b.x) * 0.5, 0.05, (a.y + b.y) * 0.5)
 		var strip := PlaneMesh.new()
 		strip.size = Vector2(HIGHWAY_WIDTH, length)
-		var road := ProcMesh.part(self, strip, Vector3.ZERO, ProcMesh.shader_material(CityGenerator.ASPHALT, {"strip_markings": true, "strip_length": length, "strip_width": HIGHWAY_WIDTH}))
+		var road := ProcMesh.part(self, strip, Vector3.ZERO, ProcMesh.shader_material(CityGenerator.ASPHALT, {"tex_c": Assets.tex("bitume_c"), "tex_n": Assets.tex("bitume_n"), "wall_c": Assets.tex("pierre_c"), "strip_markings": true, "strip_length": length, "strip_width": HIGHWAY_WIDTH}))
 		road.transform = Transform3D(basis, mid)
 		# Glissières et terre-plein central, arrêtés à 30 m des villes pour rejoindre le périphérique.
 		for offset: float in [-HIGHWAY_WIDTH * 0.5 - 0.3, 0.0, HIGHWAY_WIDTH * 0.5 + 0.3]:
@@ -142,7 +180,7 @@ func _build_highways() -> void:
 
 ## Falaises calcaires blanches à l'est de Marseille.
 func _build_calanques() -> void:
-	var rock := ProcMesh.shader_material(CityGenerator.STONE, {"color": Color(0.7, 0.69, 0.62), "block": Vector2(3.0, 1.2), "joints": 0.0, "variation": 0.3})
+	var rock := Assets.surface("beton", 22.0, Color(1.35, 1.33, 1.2))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 13
 	for i: int in 16:

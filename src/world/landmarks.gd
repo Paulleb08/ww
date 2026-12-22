@@ -1,5 +1,5 @@
 class_name Landmarks
-## Monuments procéduraux des quatre villes, posés sur l'esplanade que leur réserve le profil.
+## Monuments procéduraux des cinq villes, posés sur l'esplanade que leur réserve le profil.
 ## Proportions réelles compressées (la Tour Eiffel fait 300 m, les autres sont à l'échelle du jeu).
 
 const LATTICE := "res://src/world/shaders/lattice.gdshader"
@@ -36,6 +36,14 @@ static func build(city: CityGenerator, lm: Dictionary) -> void:
 		"ombriere": _ombriere(city, at)
 		"velodrome": _velodrome(city, at)
 		"chateau_if": _chateau_if(city, at)
+		# Lyon
+		"fourviere": _fourviere(city, at)
+		"saint_jean": _gothic(city, at, 84.0, 30.0, 32.0, 44.0, 0.0, 0.0, Color(0.84, 0.77, 0.66))
+		"bellecour": _bellecour(city, at)
+		"opera_lyon": _opera_lyon(city, at)
+		"confluences": _confluences(city, at)
+		"part_dieu": _part_dieu(city, at)
+		"incity": _tower(city, at, Vector3(34.0, 200.0, 26.0), Color(0.55, 0.62, 0.66))
 		_:
 			push_warning("Monument inconnu : %s" % lm["type"])
 
@@ -44,8 +52,8 @@ static func lattice(color: Color, cell: float, glow: float = 0.0, bar: float = 0
 	return ProcMesh.shader_material(LATTICE, {"color": color, "cell": cell, "glow": glow, "bar": bar})
 
 
-static func slate() -> StandardMaterial3D:
-	return ProcMesh.material(Color(0.22, 0.24, 0.28), 0.45, 0.3)
+static func slate() -> ShaderMaterial:
+	return Assets.surface("ardoise", 2.0, Color(1.2, 1.2, 1.25))
 
 
 static func bronze() -> StandardMaterial3D:
@@ -71,7 +79,7 @@ static func _titan_crane(city: CityGenerator, at: Vector3, rot: float, color: Co
 
 ## Hangar à bananes et anneaux de Buren le long du quai (illuminés la nuit).
 static func _hangar_bananes(city: CityGenerator, at: Vector3) -> void:
-	var concrete := ProcMesh.shader_material(CityGenerator.FACADE, {"stone": Color(0.76, 0.73, 0.67), "floor_h": 4.5, "ground_h": 4.5, "bay": 4.0, "window_w": 0.5, "shopfronts": true, "lit_ratio": 0.8})
+	var concrete := CityGenerator.facade_material({"floor_h": 4.5, "ground_h": 4.5, "bay": 4.0, "window_w": 0.5, "shopfronts": true, "lit_ratio": 0.8}, "beton", Color(0.76, 0.73, 0.67))
 	city.add_box(Vector3(58.0, 9.0, 16.0), at + Vector3(0.0, 4.5, 8.0), concrete)
 	var ring := TorusMesh.new()
 	ring.inner_radius = 1.8
@@ -99,7 +107,7 @@ static func _chateau(city: CityGenerator, at: Vector3) -> void:
 
 ## Tour de bureaux en mur-rideau (Tour Bretagne, Tour Montparnasse).
 static func _tower(city: CityGenerator, at: Vector3, s: Vector3, color: Color) -> void:
-	var curtain := ProcMesh.shader_material(CityGenerator.FACADE, {"stone": color, "roof": color, "floor_h": 3.6, "ground_h": 6.0, "bay": 1.8, "window_w": 0.75, "window_h": 0.7, "shopfronts": false, "lit_ratio": 0.45})
+	var curtain := CityGenerator.facade_material({"roof": color, "floor_h": 3.6, "ground_h": 6.0, "bay": 1.8, "window_w": 0.75, "window_h": 0.7, "shopfronts": false, "lit_ratio": 0.45}, "beton", color)
 	city.add_box(s, at + Vector3(0.0, s.y * 0.5, 0.0), curtain)
 
 
@@ -151,7 +159,7 @@ static func _arc(city: CityGenerator, at: Vector3) -> void:
 
 
 static func _sacre_coeur(city: CityGenerator, at: Vector3) -> void:
-	var grass := ProcMesh.shader_material(CityGenerator.STONE, {"color": Color(0.27, 0.34, 0.2), "joints": 0.0, "variation": 0.06})
+	var grass := Assets.surface("herbe", 4.0, Color(1.15, 1.0, 0.95))
 	var white := city.stone(Color(0.95, 0.94, 0.9), Vector2(0.8, 0.4), 0.5)
 	city.add_mesh(ProcMesh.frustum(at, Vector2(76.0, 76.0), at + Vector3(0.0, 28.0, 0.0), Vector2(34.0, 34.0)), grass, true)
 	var top := at + Vector3(0.0, 28.0, 0.0)
@@ -167,7 +175,7 @@ static func _sacre_coeur(city: CityGenerator, at: Vector3) -> void:
 
 
 static func _louvre(city: CityGenerator, at: Vector3) -> void:
-	var palace := ProcMesh.shader_material(CityGenerator.FACADE, {"stone": Color(0.86, 0.81, 0.7), "roof": Color(0.3, 0.32, 0.37), "floor_h": 5.0, "ground_h": 6.0, "bay": 3.6, "shopfronts": false, "lit_ratio": 0.2})
+	var palace := CityGenerator.facade_material({"roof": Color(0.3, 0.32, 0.37), "floor_h": 5.0, "ground_h": 6.0, "bay": 3.6, "shopfronts": false, "lit_ratio": 0.2}, "pierre", Color(0.86, 0.81, 0.7))
 	city.add_box(Vector3(150.0, 22.0, 18.0), at + Vector3(0.0, 11.0, -26.0), palace)
 	city.add_mesh(ProcMesh.frustum(at + Vector3(0.0, 22.0, -26.0), Vector2(75.0, 9.0), at + Vector3(0.0, 28.0, -26.0), Vector2(73.0, 6.0)), slate())
 	for side: float in [-1.0, 1.0]:
@@ -188,7 +196,7 @@ static func _louvre(city: CityGenerator, at: Vector3) -> void:
 ## Place de la Bourse (bâtiments en U ouverts sur la Garonne, fontaine des Trois-Grâces)
 ## et miroir d'eau sur le quai.
 static func _bourse(city: CityGenerator, at: Vector3) -> void:
-	var facade := ProcMesh.shader_material(CityGenerator.FACADE, {"stone": Color(0.91, 0.85, 0.7), "roof": Color(0.3, 0.32, 0.36), "floor_h": 4.0, "ground_h": 5.0, "bay": 3.6, "shopfronts": false, "lit_ratio": 0.6})
+	var facade := CityGenerator.facade_material({"roof": Color(0.3, 0.32, 0.36), "floor_h": 4.0, "ground_h": 5.0, "bay": 3.6, "shopfronts": false, "lit_ratio": 0.6}, "pierre", Color(0.91, 0.85, 0.7))
 	city.add_box(Vector3(14.0, 18.0, 110.0), at + Vector3(-45.0, 9.0, 0.0), facade)
 	for side: float in [-1.0, 1.0]:
 		city.add_box(Vector3(46.0, 18.0, 14.0), at + Vector3(-29.0, 9.0, 48.0 * side), facade)
@@ -246,7 +254,7 @@ static func _grosse_cloche(city: CityGenerator, at: Vector3) -> void:
 # --- Marseille -----------------------------------------------------------------------------------
 
 static func _notre_dame_garde(city: CityGenerator, at: Vector3) -> void:
-	var rock := ProcMesh.shader_material(CityGenerator.STONE, {"color": Color(0.55, 0.56, 0.47), "block": Vector2(4.0, 2.0), "joints": 0.0, "variation": 0.35}) # calcaire et garrigue
+	var rock := Assets.surface("beton", 16.0, Color(1.0, 1.02, 0.85)) # calcaire et garrigue
 	city.add_mesh(ProcMesh.frustum(at, Vector2(48.0, 48.0), at + Vector3(0.0, 50.0, 0.0), Vector2(18.0, 14.0)), rock, true)
 	var top := at + Vector3(0.0, 50.0, 0.0)
 	var striped := city.stone(Color(0.85, 0.8, 0.7), Vector2(1.0, 0.5))
@@ -303,13 +311,13 @@ static func _velodrome(city: CityGenerator, at: Vector3) -> void:
 		var rot := atan2(radial.x, radial.z)
 		city.add_box(Vector3(9.5, 18.0, 6.0), at + Vector3(radial.x * 44.0, 9.0, radial.z * 36.0), concrete, true, rot)
 		city.add_box(Vector3(10.5, 0.6, 16.0), at + Vector3(radial.x * 40.0, 22.0, radial.z * 32.0), roof, false, rot)
-	var pitch_mat := ProcMesh.shader_material(CityGenerator.STONE, {"color": Color(0.22, 0.42, 0.2), "joints": 0.0, "variation": 0.04})
+	var pitch_mat := Assets.surface("herbe", 4.0, Color(1.1, 1.15, 0.95))
 	city.add_box(Vector3(60.0, 0.05, 40.0), at + Vector3(0.0, 0.03, 0.0), pitch_mat, false)
 
 
 static func _chateau_if(city: CityGenerator, at: Vector3) -> void:
 	var base := Vector3(at.x, CityGenerator.RIVER_BED, at.z)
-	var rock := ProcMesh.shader_material(CityGenerator.STONE, {"color": Color(0.82, 0.8, 0.74), "block": Vector2(4.0, 2.0), "joints": 0.0, "variation": 0.2})
+	var rock := Assets.surface("beton", 18.0, Color(1.5, 1.46, 1.35))
 	city.add_mesh(ProcMesh.frustum(base, Vector2(45.0, 30.0), base + Vector3(0.0, 15.0, 0.0), Vector2(30.0, 18.0)), rock, true)
 	var s := city.stone(Color(0.84, 0.76, 0.6))
 	var top := base + Vector3(0.0, 15.0, 0.0)
@@ -317,3 +325,78 @@ static func _chateau_if(city: CityGenerator, at: Vector3) -> void:
 	for k: int in 3:
 		var a := k * TAU / 3.0
 		city.add_part(ProcMesh.cylinder(4.0, 4.0, 16.0), s, top + Vector3(cos(a) * 12.0, 8.0, sin(a) * 12.0), Vector3(8.0, 16.0, 8.0))
+
+
+# --- Lyon ----------------------------------------------------------------------------------------
+
+## Colline de Fourvière : basilique aux quatre tours octogonales et tour métallique.
+static func _fourviere(city: CityGenerator, at: Vector3) -> void:
+	var hill := Assets.surface("herbe", 4.0, Color(0.95, 0.95, 0.85))
+	city.add_mesh(ProcMesh.frustum(at, Vector2(62.0, 62.0), at + Vector3(0.0, 42.0, 0.0), Vector2(30.0, 34.0)), hill, true)
+	var top := at + Vector3(0.0, 42.0, 0.0)
+	var s := city.stone(Color(0.9, 0.87, 0.8))
+	city.add_box(Vector3(18.0, 24.0, 42.0), top + Vector3(-8.0, 12.0, 0.0), s)
+	city.add_mesh(ProcMesh.frustum(top + Vector3(-8.0, 24.0, 0.0), Vector2(9.0, 21.0), top + Vector3(-8.0, 30.0, 0.0), Vector2(0.4, 20.0)), slate())
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			var c := top + Vector3(-8.0 + 11.0 * sx, 0.0, 21.0 * sz)
+			city.add_part(ProcMesh.cylinder(3.4, 4.0, 36.0, 8), s, c + Vector3.UP * 18.0, Vector3(7.0, 36.0, 7.0))
+			city.add_part(ProcMesh.cylinder(4.2, 3.6, 2.0, 8), s, c + Vector3.UP * 37.0)
+	var statue := CapsuleMesh.new() # la Vierge dorée de la chapelle
+	statue.radius = 0.9
+	statue.height = 5.6
+	city.add_part(statue, gold(), top + Vector3(9.0, 30.0, 16.0))
+	city.add_box(Vector3(6.0, 27.0, 6.0), top + Vector3(9.0, 13.5, 16.0), s)
+	city.add_mesh(ProcMesh.frustum(top + Vector3(18.0, 0.0, -18.0), Vector2(7.0, 7.0), top + Vector3(18.0, 28.0, -18.0), Vector2(2.6, 2.6)), lattice(Color(0.4, 0.3, 0.24), 2.4))
+	city.add_mesh(ProcMesh.frustum(top + Vector3(18.0, 28.0, -18.0), Vector2(2.6, 2.6), top + Vector3(18.0, 80.0, -18.0), Vector2(0.5, 0.5)), lattice(Color(0.4, 0.3, 0.24), 1.6))
+
+
+## Place Bellecour : sol de gravier rouge, statue équestre de Louis XIV.
+static func _bellecour(city: CityGenerator, at: Vector3) -> void:
+	city.add_box(Vector3(118.0, 0.04, 118.0), at + Vector3(0.0, 0.02, 0.0), Assets.surface("bitume", 6.0, Color(4.2, 2.2, 1.55)), false)
+	var s := city.stone(Color(0.86, 0.82, 0.74))
+	city.add_box(Vector3(9.0, 0.6, 7.0), at + Vector3(0.0, 0.3, 0.0), s)
+	city.add_box(Vector3(5.0, 4.6, 2.6), at + Vector3(0.0, 2.9, 0.0), s)
+	var body := CapsuleMesh.new()
+	body.radius = 0.75
+	body.height = 3.4
+	city.add_part(body, bronze(), at + Vector3(0.0, 7.4, 0.0), Vector3.ZERO, Basis(Vector3.BACK, PI * 0.5))
+	var rider := CapsuleMesh.new()
+	rider.radius = 0.4
+	rider.height = 2.2
+	city.add_part(rider, bronze(), at + Vector3(-0.1, 8.9, 0.0))
+	city.add_part(ProcMesh.cylinder(0.3, 0.55, 2.0), bronze(), at + Vector3(1.7, 8.5, 0.0), Vector3.ZERO, Basis(Vector3.BACK, -0.6))
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			city.add_part(ProcMesh.cylinder(0.16, 0.13, 2.0), bronze(), at + Vector3(1.15 * sx, 6.1, 0.4 * sz))
+
+
+## Opéra Nouvel : façade néoclassique coiffée d'un demi-cylindre de verre, rouge la nuit.
+static func _opera_lyon(city: CityGenerator, at: Vector3) -> void:
+	var facade := CityGenerator.facade_material({"roof": Color(0.2, 0.2, 0.22), "floor_h": 6.0, "ground_h": 8.0, "bay": 5.0, "shopfronts": false, "lit_ratio": 0.7}, "pierre", Color(0.85, 0.79, 0.68))
+	city.add_box(Vector3(30.0, 20.0, 50.0), at + Vector3(0.0, 10.0, 0.0), facade)
+	city.add_part(ProcMesh.cylinder(14.0, 14.0, 50.0), lattice(Color(0.12, 0.12, 0.14), 1.6, 0.35, 0.3), at + Vector3(0.0, 20.0, 0.0), Vector3.ZERO, Basis(Vector3.RIGHT, PI * 0.5))
+
+
+## Musée des Confluences : nuage d'acier sur pilotis et cristal de verre.
+static func _confluences(city: CityGenerator, at: Vector3) -> void:
+	var steel := ProcMesh.material(Color(0.62, 0.64, 0.67), 0.22, 0.85)
+	var glass := ProcMesh.material(Color(0.16, 0.22, 0.26), 0.05, 0.6)
+	for k: int in 6:
+		city.add_part(ProcMesh.cylinder(1.4, 1.8, 9.0), city.stone(Color(0.7, 0.7, 0.7), Vector2.ONE, 0.0), at + Vector3(-40.0 + 15.0 * k, 4.5, 8.0 if k % 2 == 0 else -8.0), Vector3(3.2, 9.0, 3.2))
+	city.add_mesh(ProcMesh.frustum(at + Vector3(-12.0, 9.0, 0.0), Vector2(34.0, 15.0), at + Vector3(-8.0, 20.0, 1.0), Vector2(43.0, 23.0)), steel, true)
+	city.add_mesh(ProcMesh.frustum(at + Vector3(-8.0, 20.0, 1.0), Vector2(43.0, 23.0), at + Vector3(-14.0, 31.0, -3.0), Vector2(26.0, 10.0)), steel, true)
+	city.add_mesh(ProcMesh.frustum(at + Vector3(47.0, 0.0, 0.0), Vector2(11.0, 16.0), at + Vector3(42.0, 27.0, 3.0), Vector2(4.0, 6.0)), glass, true)
+
+
+## Tour Part-Dieu, dite « le Crayon ».
+static func _part_dieu(city: CityGenerator, at: Vector3) -> void:
+	var ochre := city.stone(Color(0.72, 0.5, 0.36), Vector2.ONE, 0.0)
+	var glass := ProcMesh.material(Color(0.1, 0.11, 0.13), 0.08, 0.5)
+	city.add_part(ProcMesh.cylinder(19.0, 19.0, 142.0, 48), glass, at + Vector3(0.0, 71.0, 0.0), Vector3(34.0, 142.0, 34.0))
+	for k: int in 42:
+		var a := k * TAU / 42.0
+		city.add_box(Vector3(1.3, 142.0, 0.9), at + Vector3(sin(a) * 19.2, 71.0, cos(a) * 19.2), ochre, false, a)
+	for k: int in 9:
+		city.add_part(ProcMesh.cylinder(19.5, 19.5, 1.2, 48), ochre, at + Vector3(0.0, 6.0 + k * 17.0, 0.0))
+	city.add_mesh(ProcMesh.frustum(at + Vector3(0.0, 142.0, 0.0), Vector2(13.4, 13.4), at + Vector3(0.0, 165.0, 0.0), Vector2(0.3, 0.3)), glass)

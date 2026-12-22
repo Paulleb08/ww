@@ -1,11 +1,11 @@
 class_name MissionData
-## Histoire de Loïc Kerjean (13 missions, de Nantes à Paris) et boulots annexes générés.
+## Histoire de Loïc Kerjean (25 missions en deux actes) et boulots annexes générés.
 ##
 ## Une mission : {title, contact, city, start (local), reward, steps, sms (message reçu après)}.
 ## Une étape : {do, text, ...} ; positions en coordonnées locales de la ville de la mission
 ## (ou de la ville "in"), recalées sur l'axe de la rue est-ouest la plus proche.
 ##   talk    : say = [[qui, réplique], ...]
-##   car     : at, paint — monter dans la voiture de mission
+##   car     : at, paint, kind — monter dans la voiture de mission
 ##   goto    : at — s'y rendre (à pied ou en voiture)
 ##   deliver : at — y amener la voiture de mission (ou n'importe laquelle s'il n'y en a pas)
 ##   kill    : at, count — éliminer les truands armés
@@ -21,6 +21,7 @@ const CONTACTS: Array[Dictionary] = [
 	{"name": "Karim Benali", "idle": "Wesh Loïc ! Rien de neuf sur le port, frère."},
 	{"name": "Commissaire Delorme", "idle": "Ne m'appelez pas sur cette ligne, Kerjean."},
 	{"name": "Maman", "idle": "Tu manges bien, au moins ? Ton père serait fier... enfin, je crois."},
+	{"name": "Inès Vautrin", "idle": "Je recoupe mes sources. Gardez votre téléphone allumé."},
 ]
 
 
@@ -160,15 +161,152 @@ static func story() -> Array[Dictionary]:
 				{"do": "kill", "at": Vector2(650.0, 217.0), "count": 6, "text": "Élimine Delorme et sa garde rapprochée."},
 				{"do": "lose", "text": "Sème la police."},
 			],
+			"sms": "Inès Vautrin : je suis journaliste à Lyon. Delorme n'était qu'un exécutant. Venez place des Terreaux avant qu'ils m'enterrent.",
+		},
+		# --- Acte II : l'enquête d'Inès ---
+		{
+			"title": "Entre Rhône et Saône", "contact": 5, "city": 4, "start": Vector2(420.0, 240.0), "reward": 4000,
+			"steps": [
+				{"do": "talk", "say": [["Inès", "Delorme touchait de l'argent d'un consortium immobilier. Le nom sur les virements, c'est Valmont."],
+					["Loïc", "Et ils savent que vous savez."], ["Inès", "Deux hommes attendent en bas de chez moi depuis hier soir. À la Croix-Rousse."]]},
+				{"do": "goto", "at": Vector2(400.0, 100.0), "text": "Monte à la Croix-Rousse."},
+				{"do": "kill", "at": Vector2(400.0, 100.0), "count": 4, "text": "Débarrasse Inès de ses visiteurs."},
+				{"do": "lose", "text": "Sème la police."},
+			],
+			"sms": "Inès Vautrin : merci. Ma source travaille à la Part-Dieu. Rejoignez-moi rive gauche.",
+		},
+		{
+			"title": "Le Crayon", "contact": 5, "city": 4, "start": Vector2(780.0, 520.0), "reward": 3500,
+			"steps": [
+				{"do": "talk", "say": [["Inès", "Un comptable de Valmont veut parler. Il descend de la tour dans une minute, avec les registres."],
+					["Inès", "Prenez ma voiture et ramenez-le-moi place Bellecour. Entier."]]},
+				{"do": "car", "at": Vector2(900.0, 450.0), "kind": &"citadine", "paint": Color(0.62, 0.1, 0.08), "text": "Prends la voiture d'Inès, au pied de la Part-Dieu."},
+				{"do": "deliver", "at": Vector2(350.0, 520.0), "time": 130.0, "text": "Rejoins la place Bellecour avant les hommes de Valmont."},
+			],
+			"sms": "Inès Vautrin : les registres sont codés. La clé part vers le sud dans un fourgon.",
+		},
+		{
+			"title": "Le fourgon blindé", "contact": 5, "city": 4, "start": Vector2(180.0, 660.0), "reward": 4500,
+			"steps": [
+				{"do": "talk", "say": [["Inès", "La clé des registres voyage en ce moment même. Une voiture rouge, rive gauche."],
+					["Loïc", "Je suppose qu'elle ne s'arrêtera pas si je fais des appels de phares."]]},
+				{"do": "destroy", "at": Vector2(800.0, 730.0), "speed": 21.0, "text": "Intercepte la voiture de Valmont."},
+				{"do": "lose", "text": "Sème la police."},
+			],
+			"sms": "Inès Vautrin : j'ai de quoi remplir trois unes. Mais ils ont pris mon photographe. Vieux Lyon, vite.",
+		},
+		{
+			"title": "Les traboules", "contact": 5, "city": 4, "start": Vector2(180.0, 240.0), "reward": 5000,
+			"steps": [
+				{"do": "talk", "say": [["Inès", "Ils retiennent Marco dans une cour derrière Saint-Jean. Je l'entends encore au téléphone."],
+					["Loïc", "Restez en ligne avec lui. J'arrive par derrière."]]},
+				{"do": "goto", "at": Vector2(170.0, 520.0), "time": 150.0, "text": "Fonce derrière la cathédrale Saint-Jean."},
+				{"do": "kill", "at": Vector2(170.0, 520.0), "count": 5, "text": "Libère Marco."},
+				{"do": "car", "at": Vector2(100.0, 590.0), "kind": &"utilitaire", "paint": Color(0.8, 0.8, 0.78), "text": "Prends la camionnette avec Marco."},
+				{"do": "deliver", "at": Vector2(800.0, 170.0), "text": "Dépose Marco rive gauche, loin du Vieux Lyon."},
+			],
+			"sms": "Inès Vautrin : Marco a des photos. Valmont possède un circuit clandestin. Il faut s'y montrer.",
+		},
+		{
+			"title": "Nuit des quais", "contact": 5, "city": 4, "start": Vector2(770.0, 100.0), "reward": 5000,
+			"steps": [
+				{"do": "talk", "say": [["Inès", "Les pilotes de Valmont courent tous les soirs entre les deux fleuves. Gagnez, il vous recevra."],
+					["Loïc", "Il me recevra. Et ensuite ?"], ["Inès", "Ensuite on saura où il dort."]]},
+				{"do": "car", "at": Vector2(850.0, 170.0), "paint": Color(0.05, 0.12, 0.35), "text": "Monte dans la voiture de course."},
+				{"do": "race", "time": 210.0, "text": "Passe tous les points de contrôle.",
+					"points": [Vector2(780.0, 310.0), Vector2(400.0, 380.0), Vector2(350.0, 660.0), Vector2(180.0, 730.0), Vector2(130.0, 870.0), Vector2(450.0, 870.0), Vector2(800.0, 800.0), Vector2(900.0, 590.0)]},
+			],
+			"sms": "Karim Benali : le Breton ! Valmont vient d'acheter la moitié du port. Faut que tu redescendes.",
+		},
+		{
+			"title": "Autoroute du soleil", "contact": 2, "city": 4, "start": Vector2(850.0, 870.0), "reward": 5500,
+			"steps": [
+				{"do": "talk", "say": [["Karim", "J'ai un utilitaire planqué à Lyon, avec de quoi équiper toute mon équipe."],
+					["Karim", "Descends-le-moi sur la Canebière par l'A7. Les bleus ont le signalement."]]},
+				{"do": "car", "at": Vector2(780.0, 940.0), "kind": &"utilitaire", "paint": Color(0.16, 0.18, 0.2), "text": "Récupère l'utilitaire de Karim."},
+				{"do": "lose", "stars": 2, "text": "Ils t'attendaient. Sème la police."},
+				{"do": "deliver", "in": 3, "at": Vector2(600.0, 297.5), "text": "Conduis l'utilitaire à Marseille par l'A7."},
+			],
+			"sms": "Karim Benali : ils ont posé leurs hommes devant le Vélodrome. On les vire ce soir.",
+		},
+		{
+			"title": "Le port est à nous", "contact": 2, "city": 3, "start": Vector2(600.0, 462.5), "reward": 6000,
+			"steps": [
+				{"do": "talk", "say": [["Karim", "Ils sont six, à l'est du stade. Après, faudra tenir, frère : la BRI est en route."],
+					["Loïc", "Comme à Montparnasse."], ["Karim", "En plus ensoleillé."]]},
+				{"do": "goto", "at": Vector2(900.0, 407.5), "text": "Rejoins les hommes de Valmont près du Vélodrome."},
+				{"do": "kill", "at": Vector2(900.0, 407.5), "count": 6, "text": "Nettoie le quartier."},
+				{"do": "survive", "stars": 4, "time": 75.0, "text": "Tiens le temps que l'équipe de Karim s'installe."},
+				{"do": "lose", "text": "Sème la police."},
+			],
+			"sms": "Sandrine Lafitte : Valmont m'a proposé de me racheter. J'ai refusé. Mes chais brûlent. Venez.",
+		},
+		{
+			"title": "Terre brûlée", "contact": 1, "city": 2, "start": Vector2(250.0, 420.0), "reward": 6500,
+			"steps": [
+				{"do": "talk", "say": [["Sandrine", "Trois générations de vin parties en fumée. L'incendiaire fuit vers le sud."],
+					["Sandrine", "Je ne vous demande pas de me le ramener."]]},
+				{"do": "destroy", "at": Vector2(450.0, 680.0), "speed": 22.0, "text": "Rattrape l'incendiaire."},
+				{"do": "goto", "at": Vector2(600.0, 160.0), "text": "Retourne aux Chartrons : ils reviennent finir le travail."},
+				{"do": "kill", "at": Vector2(600.0, 160.0), "count": 6, "text": "Défends ce qu'il reste des chais."},
+				{"do": "lose", "text": "Sème la police."},
+			],
+			"sms": "Erwan : Loïc, des types en costume mesurent l'atelier. Ils disent que l'île leur appartient.",
+		},
+		{
+			"title": "L'île", "contact": 0, "city": 0, "start": Vector2(500.0, 660.0), "reward": 6500,
+			"steps": [
+				{"do": "talk", "say": [["Erwan", "Valmont veut raser l'atelier pour faire des lofts. Ils ont même déjà la maquette."],
+					["Loïc", "On va leur rendre la maquette."]]},
+				{"do": "kill", "at": Vector2(620.0, 730.0), "count": 5, "text": "Chasse les hommes de Valmont de l'île."},
+				{"do": "car", "at": Vector2(700.0, 660.0), "kind": &"suv", "paint": Color(0.05, 0.05, 0.055), "text": "Prends leur voiture : les plans sont dedans."},
+				{"do": "lose", "stars": 3, "text": "Sème la police."},
+				{"do": "deliver", "at": Vector2(300.0, 170.0), "text": "Cache la voiture au nord de la ville."},
+			],
+			"sms": "Inès Vautrin : les plans prouvent tout. Valmont signe la vente demain à Paris. Apportez-les-moi.",
+		},
+		{
+			"title": "A11", "contact": 5, "city": 0, "start": Vector2(850.0, 240.0), "reward": 7000,
+			"steps": [
+				{"do": "talk", "say": [["Inès", "Mon journal imprime à minuit. Il me faut les plans au Louvre avant."],
+					["Loïc", "Nantes-Paris. J'ai connu pire comme trajet."]]},
+				{"do": "car", "at": Vector2(900.0, 310.0), "paint": Color(0.5, 0.52, 0.55), "text": "Monte dans la berline."},
+				{"do": "deliver", "in": 1, "at": Vector2(450.0, 812.0), "time": 420.0, "text": "Rejoins le Louvre par l'A11 avant l'impression."},
+			],
+			"sms": "Inès Vautrin : c'est à l'imprimerie. Il leur reste une nuit pour nous faire taire.",
+		},
+		{
+			"title": "Édition spéciale", "contact": 5, "city": 1, "start": Vector2(1000.0, 727.0), "reward": 7500,
+			"steps": [
+				{"do": "talk", "say": [["Inès", "Trois camions partent livrer les kiosques. Valmont a lâché ses chiens."],
+					["Inès", "Prenez le premier. Ouvrez la route."]]},
+				{"do": "car", "at": Vector2(1100.0, 642.0), "kind": &"utilitaire", "paint": Color(0.75, 0.74, 0.7), "text": "Prends le camion de l'imprimerie."},
+				{"do": "race", "time": 260.0, "text": "Livre les kiosques.",
+					"points": [Vector2(1200.0, 472.0), Vector2(900.0, 387.0), Vector2(600.0, 472.0), Vector2(400.0, 557.0), Vector2(180.0, 727.0), Vector2(500.0, 727.0)]},
+				{"do": "lose", "stars": 3, "text": "Sème la police."},
+			],
+			"sms": "Inès Vautrin : toute la France a lu son nom. Valmont est rive gauche, avec ce qu'il lui reste d'hommes.",
+		},
+		{
+			"title": "Dernière tournée", "contact": 5, "city": 1, "start": Vector2(400.0, 1322.0), "reward": 25000,
+			"steps": [
+				{"do": "talk", "say": [["Inès", "La police ne bougera pas avant demain matin. Il sera à Genève."],
+					["Loïc", "Alors il ne faut pas attendre demain matin."]]},
+				{"do": "goto", "at": Vector2(900.0, 1237.0), "text": "Trouve la planque de Valmont, rive gauche."},
+				{"do": "kill", "at": Vector2(900.0, 1237.0), "count": 8, "text": "Élimine la garde de Valmont."},
+				{"do": "destroy", "at": Vector2(1200.0, 1322.0), "speed": 23.0, "text": "Valmont s'enfuit. Arrête-le."},
+				{"do": "survive", "stars": 5, "time": 90.0, "text": "Le GIGN boucle le quartier. Tiens bon."},
+				{"do": "lose", "text": "Sème la police."},
+			],
 			"sms": "Maman : mon grand, j'ai vu Paris aux infos. Rentre à la maison, il y a du far breton.",
 		},
 	]
 
 
-const SIDE_JOBS: Array[String] = ["Course de rue", "Livraison", "Contrat"]
+const SIDE_JOBS: Array[String] = ["Course de rue", "Livraison", "Contrat", "Vol sur commande", "Cavale"]
 
 
-## Boulot annexe dans `city` : 0 course, 1 livraison, 2 contrat. Points tirés sur des carrefours
+## Boulot annexe dans `city` : 0 course, 1 livraison, 2 contrat, 3 vol, 4 cavale. Points tirés sur des carrefours
 ## praticables ; `from` = position locale du joueur.
 static func side_job(kind: int, city: CityGenerator, from: Vector2, rng: RandomNumberGenerator) -> Dictionary:
 	match kind:
@@ -186,6 +324,16 @@ static func side_job(kind: int, city: CityGenerator, from: Vector2, rng: RandomN
 			return {"title": SIDE_JOBS[1], "reward": 500, "steps": [
 				{"do": "goto", "at": a, "text": "Récupère le colis."},
 				{"do": "deliver", "at": b, "time": 30.0 + a.distance_to(b) / 10.0, "text": "Livre le colis avant la fin du chrono."}]}
+		3:
+			var v := _road_point(city, from, 120.0, 350.0, rng)
+			return {"title": SIDE_JOBS[3], "reward": 1200, "steps": [
+				{"do": "car", "at": v, "kind": Vehicle.KINDS.keys()[rng.randi() % Vehicle.KINDS.size()], "paint": Color(0.55, 0.42, 0.08), "text": "Vole la voiture commandée."},
+				{"do": "lose", "stars": 2, "text": "L'alarme a sonné. Sème la police."},
+				{"do": "deliver", "at": _road_point(city, v, 300.0, 700.0, rng), "text": "Livre la voiture au garage."}]}
+		4:
+			return {"title": SIDE_JOBS[4], "reward": 1500, "steps": [
+				{"do": "survive", "stars": 3, "time": 75.0, "text": "Fais diversion : tiens jusqu'à la fin du chrono."},
+				{"do": "lose", "text": "Sème la police."}]}
 		_:
 			var c := _road_point(city, from, 200.0, 500.0, rng)
 			return {"title": SIDE_JOBS[2], "reward": 1000, "steps": [

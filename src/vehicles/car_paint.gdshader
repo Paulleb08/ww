@@ -1,54 +1,39 @@
-// Carrosserie : peinture vernie (clearcoat) un peu encrassée vers le bas, vitres sombres très
-// réfléchissantes, plastiques noirs (pare-chocs, bas de caisse). Masques dans la couleur de sommet :
-// R = vitre, G = plastique.
+// Peinture vernie à paillettes. L'atlas de détails (4 vues) donne : R joints de tôle, G saletés, B rayures.
 shader_type spatial;
-#include "res://src/world/shaders/common_noise.gdshaderinc"
 
 global uniform float wetness;
 
 uniform vec3 paint : source_color = vec3(0.42, 0.44, 0.47);
-
+uniform vec3 stripe : source_color = vec3(0.0);
+uniform float stripe_on = 0.0; // bande latérale (police)
+uniform sampler2D detail : filter_linear_mipmap_anisotropic;
+uniform float dirt = 0.7;
+uniform float metallic_paint = 0.35;
+uniform bool instanced = false; // voitures garées : INSTANCE_CUSTOM = peinture + saleté
 varying vec3 lpos;
+varying flat vec4 body;
 varying vec3 lnorm;
 
 void vertex() {
 	lpos = VERTEX;
 	lnorm = NORMAL;
+	body = instanced ? INSTANCE_CUSTOM : vec4(paint, dirt);
 }
 
 void fragment() {
-	float glass = COLOR.r;
-	float trim = COLOR.g;
-	float grime = smoothstep(0.1, -0.35, lpos.y) * (0.5 + 0.5 * noise(lpos.xz * 3.0 + lpos.y * 5.0));
-	vec3 col = paint * (1.0 - 0.45 * grime);
-	float rough = mix(0.28, 0.7, grime);
-	float metal = 0.5;
-	// Joints de portières et de capot (repères en z du véhicule, carrosserie centrée à y = 0.62).
-	float seam = 0.0;
-	if (abs(lnorm.x) > 0.6 && lpos.y > -0.24 && lpos.y < 0.3) {
-		for (int i = 0; i < 3; i++) {
-			float z = i == 0 ? 1.07 : (i == 1 ? -0.05 : -1.12);
-			seam = max(seam, 1.0 - smoothstep(0.004, 0.012, abs(lpos.z - z)));
-		}
-	}
-	if (lnorm.y > 0.6 && abs(lpos.z - 1.24) < 0.01) {
-		seam = 1.0; // ligne du capot
-	}
-	col *= 1.0 - 0.75 * seam;
-	if (trim > 0.5) {
-		col = vec3(0.035);
-		rough = 0.65;
-		metal = 0.0;
-	}
-	if (glass > 0.5) {
-		col = vec3(0.015, 0.02, 0.025);
-		rough = 0.04;
-		metal = 0.0;
-		SPECULAR = 0.9;
-	}
+	vec4 d = texture(detail, UV);
+	float seam = smoothstep(0.25, 0.75, d.r);
+	float grime = clamp(d.g * body.a, 0.0, 1.0);
+	float sparkle = fract(sin(dot(floor(lpos.xz * 700.0 + lpos.y * 900.0), vec2(12.9898, 78.233))) * 43758.5453);
+	vec3 col = body.rgb * (0.94 + 0.10 * sparkle);
+	float side = stripe_on * step(0.7, abs(lnorm.x)) * step(0.70, lpos.y) * step(lpos.y, 0.86);
+	col = mix(col, stripe, side);
+	col = mix(col, vec3(0.20, 0.17, 0.13), grime * 0.55);
+	col *= 1.0 - 0.94 * seam;
 	ALBEDO = col;
-	ROUGHNESS = mix(rough, rough * 0.35, wetness);
-	METALLIC = metal;
-	CLEARCOAT = (glass > 0.5 || trim > 0.5) ? 0.0 : 1.0;
-	CLEARCOAT_ROUGHNESS = 0.08;
+	METALLIC = metallic_paint * (1.0 - grime) * (1.0 - side);
+	ROUGHNESS = mix(mix(0.30, 0.38, d.b), 0.85, grime * 0.8) * mix(1.0, 0.7, wetness);
+	CLEARCOAT = (1.0 - grime * 0.8) * (1.0 - seam);
+	CLEARCOAT_ROUGHNESS = 0.04 + 0.10 * d.b * d.b;
+	AO = 1.0 - 0.7 * seam;
 }

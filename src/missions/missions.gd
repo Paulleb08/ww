@@ -241,6 +241,7 @@ func _next_step() -> void:
 		"car":
 			mission_car = Vehicle.new()
 			mission_car.paint = step["paint"]
+			mission_car.kind = step.get("kind", &"berline")
 			get_parent().add_child(mission_car)
 			mission_car.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), resolve_step(step["at"]) + Vector3.UP * 0.6)
 			_spawned.append(mission_car)

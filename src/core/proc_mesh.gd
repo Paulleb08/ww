@@ -76,6 +76,7 @@ static func frustum(c0: Vector3, h0: Vector2, c1: Vector3, h1: Vector2) -> Array
 	var t: Array[Vector3] = [c1 + Vector3(-h1.x, 0, -h1.y), c1 + Vector3(h1.x, 0, -h1.y), c1 + Vector3(h1.x, 0, h1.y), c1 + Vector3(-h1.x, 0, h1.y)]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1) # arêtes vives : la texture des toits suit la normale de chaque pan
 	for i: int in 4:
 		_quad(st, b[i], b[(i + 1) % 4], t[(i + 1) % 4], t[i])
 	_quad(st, t[0], t[1], t[2], t[3])
@@ -89,12 +90,12 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 		st.add_vertex(v)
 
 
-static func cylinder(top: float, bottom: float, height: float) -> CylinderMesh:
+static func cylinder(top: float, bottom: float, height: float, segments: int = 24) -> CylinderMesh:
 	var c := CylinderMesh.new()
 	c.top_radius = top
 	c.bottom_radius = bottom
 	c.height = height
-	c.radial_segments = 24
+	c.radial_segments = segments
 	return c
 
 

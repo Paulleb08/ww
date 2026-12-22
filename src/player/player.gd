@@ -39,13 +39,9 @@ var _fire_cooldown: float = 0.0
 var _reload_timer: float = 0.0
 var _flash_timer: float = 0.0
 var _vaulting: bool = false
-var _walk_phase: float = 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _shape: CollisionShape3D
-var _visual: Node3D
-var _torso: Node3D
-var _arms: Array[Node3D] = []
-var _legs: Array[Node3D] = []
+var _human: HumanBody
 var _flash: OmniLight3D
 var _hit_cooldown: float = 0.0
 
@@ -367,57 +363,18 @@ func _drive_controls() -> void:
 # --- Corps articulé procédural -------------------------------------------------------------------
 
 func _build_body() -> void:
-	var jacket := ProcMesh.material(Color(0.13, 0.12, 0.11), 0.7) # blouson de cuir
-	var jeans := ProcMesh.material(Color(0.16, 0.2, 0.28), 0.9)
-	var skin := ProcMesh.material(Color(0.82, 0.66, 0.55), 0.8)
-	_visual = Node3D.new()
-	add_child(_visual)
-	_torso = Node3D.new()
-	_torso.position.y = 0.95
-	_visual.add_child(_torso)
-	ProcMesh.part(_torso, ProcMesh.torso(0.62, Vector2(0.23, 0.13), Vector2(0.18, 0.11)), Vector3(0.0, 0.33, 0.0), jacket)
-	var head := SphereMesh.new()
-	head.radius = 0.13
-	head.height = 0.28
-	ProcMesh.part(_torso, head, Vector3(0.0, 0.78, 0.0), skin)
-	ProcMesh.part(_torso, ProcMesh.cylinder(0.05, 0.055, 0.1), Vector3(0.0, 0.66, 0.0), skin) # cou
-	var hair := SphereMesh.new() # cheveux courts, bruns
-	hair.radius = 0.138
-	hair.height = 0.2
-	ProcMesh.part(_torso, hair, Vector3(0.0, 0.83, 0.015), ProcMesh.material(Color(0.12, 0.08, 0.05), 0.9))
-	for side: float in [-1.0, 1.0]: # _arms[1] / _legs[1] = côté droit (+X)
-		var shoulder := Node3D.new()
-		shoulder.position = Vector3(0.3 * side, 0.6, 0.0)
-		_torso.add_child(shoulder)
-		ProcMesh.part(shoulder, ProcMesh.capsule(0.065, 0.62), Vector3(0.0, -0.3, 0.0), jacket)
-		ProcMesh.part(shoulder, ProcMesh.sphere(0.05), Vector3(0.0, -0.63, 0.0), skin) # main
-		_arms.append(shoulder)
-		var hip := Node3D.new()
-		hip.position = Vector3(0.12 * side, 0.95, 0.0)
-		_visual.add_child(hip)
-		ProcMesh.part(hip, ProcMesh.capsule(0.09, 0.92), Vector3(0.0, -0.46, 0.0), jeans)
-		ProcMesh.part(hip, ProcMesh.box(Vector3(0.13, 0.09, 0.28)), Vector3(0.0, -0.9, -0.05), ProcMesh.material(Color(0.25, 0.16, 0.1), 0.6)) # boots
-		_legs.append(hip)
+	_human = HumanBody.create({"hair": "court", "top": "blouson", "leather": true, "top_color": Color(0.12, 0.09, 0.07), "leg_color": Color(0.13, 0.19, 0.3),
+		"shoe_color": Color(0.09, 0.055, 0.03), "skin": Color(0.8, 0.62, 0.5), "hair_color": Color(0.05, 0.033, 0.02), "beard": 0.8})
+	add_child(_human)
+	_human.add_gun()
 	_flash = OmniLight3D.new()
 	_flash.light_color = Color(1.0, 0.75, 0.4)
 	_flash.omni_range = 4.0
 	_flash.light_energy = 3.0
-	_flash.position = Vector3(0.0, -0.7, 0.0)
-	_arms[1].add_child(_flash)
+	_flash.position = Vector3(0.0, 0.0, 0.0)
+	_human.hand.add_child(_flash)
 
 
 func _animate(delta: float) -> void:
-	var speed := Vector2(velocity.x, velocity.z).length()
-	var swing := clampf(speed / SPRINT_SPEED, 0.0, 1.0) * 0.9
-	_walk_phase += delta * (3.0 + speed * 1.6)
-	for i: int in 2:
-		var s := sin(_walk_phase + PI * i) * swing
-		_legs[i].rotation.x = s
-		_arms[i].rotation.x = -s * 0.8
-	_torso.rotation.x = -0.15 * swing
-	if aiming: # bras tendus vers le réticule (PI/2 = horizontal)
-		_arms[1].rotation.x = PI / 2.0 + rig.pitch
-		_arms[0].rotation.x = PI / 2.0 * 0.8 + rig.pitch
-	# shortcut: accroupi = écrasement vertical du corps ; vraie pose quand le squelette (Jalon 3, ragdoll) arrivera.
-	var crouch := in_cover and not aiming
-	_visual.scale.y = lerpf(_visual.scale.y, 0.68 if crouch else 1.0, 10.0 * delta)
+	_human.hand.get_child(0).visible = aiming # arme rangée hors visée
+	_human.pose(delta, Vector2(velocity.x, velocity.z).length(), rig.pitch if aiming else NAN, in_cover and not aiming)

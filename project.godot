@@ -5,7 +5,8 @@ config_version=5
 
 [application]
 
-config/name="HEXAGONE : DE LA LOIRE À LA SEINE"
+; ASCII obligatoire : ce nom devient celui des fichiers du .app, et macOS change la forme des accents (signature cassée).
+config/name="Hexagone"
 run/main_scene="res://src/core/main.tscn"
 config/features=PackedStringArray("4.3", "Forward Plus")
 

@@ -182,8 +182,7 @@ func _spawn_unit() -> void:
 func _dress(car: Vehicle, t: Dictionary) -> Array[OmniLight3D]:
 	var stripe: Color = t["stripe"]
 	if stripe.a > 0.0:
-		for side: float in [-1.0, 1.0]:
-			ProcMesh.part(car, ProcMesh.box(Vector3(0.02, 0.16, 4.0)), Vector3(0.91 * side, 0.7, 0.0), ProcMesh.material(stripe, 0.4))
+		car.set_stripe(stripe)
 	var label: String = t["label"]
 	if label != "":
 		for side: float in [-1.0, 1.0]:
@@ -199,7 +198,7 @@ func _dress(car: Vehicle, t: Dictionary) -> Array[OmniLight3D]:
 	for i: int in 2:
 		var color := Color(1.0, 0.1, 0.1) if i == 0 else Color(0.1, 0.3, 1.0)
 		var side := -0.3 if i == 0 else 0.3
-		ProcMesh.part(car, ProcMesh.box(Vector3(0.5, 0.1, 0.22)), Vector3(side, 1.48, -0.2), ProcMesh.material(color, 0.3, 0.0, 2.5))
+		ProcMesh.part(car, ProcMesh.box(Vector3(0.5, 0.1, 0.22)), Vector3(side, 1.55, -0.2), ProcMesh.material(color, 0.3, 0.0, 2.5))
 		var lamp := OmniLight3D.new()
 		lamp.light_color = color
 		lamp.light_energy = 4.0

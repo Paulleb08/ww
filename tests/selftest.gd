@@ -1,5 +1,5 @@
 extends Node
-## Auto-test headless (jalons 1 à 4) :
+## Auto-test headless  :
 ##   godot --headless --path . res://tests/selftest.tscn
 ## Logique pure (direction, boîte, couple, feux, jour/nuit, paliers de recherche), génération des villes
 ## (carrefours dégagés, fleuves, ponts), audio (stations de radio, bruitages), puis simulation :
@@ -40,7 +40,7 @@ func _ready() -> void:
 	_check(World.signal_state(0, 5.0) == World.Light.GREEN and World.signal_state(1, 5.0) == World.Light.RED, "feux : un axe vert, l'autre rouge")
 	_check(World.signal_state(0, 13.0) == World.Light.AMBER and World.signal_state(1, 20.0) == World.Light.GREEN, "feux : orange puis alternance")
 	_check(Hud._thousands(12500) == "12 500" and Hud._thousands(300) == "300", "HUD : argent formaté")
-	_check(MissionData.story().size() >= 12, "histoire : %d missions" % MissionData.story().size())
+	_check(MissionData.story().size() >= 25, "histoire : %d missions" % MissionData.story().size())
 	_check(DayNight.night_factor(0.0) > 0.99 and DayNight.night_factor(12.0) < 0.01, "jour/nuit : minuit noir, midi clair")
 	_main = (load("res://src/core/main.tscn") as PackedScene).instantiate()
 	_main.set("show_title", false)
@@ -138,8 +138,8 @@ func _physics_process(_delta: float) -> void:
 			for c: Node in corpse.get_children():
 				if c is RigidBody3D:
 					bodies.append(c)
-			var spread := bodies[0].global_position.distance_to(bodies[1].global_position) if bodies.size() == 6 else INF
-			_check(bodies.size() == 6 and spread < 1.0 and bodies[0].global_position.y < 1.0, "ragdoll : 6 membres articulés au sol (tête à %.2f m du torse)" % spread)
+			var spread := bodies[0].global_position.distance_to(bodies[1].global_position) if bodies.size() == 11 else INF
+			_check(bodies.size() == 11 and spread < 1.0 and bodies[0].global_position.y < 1.0, "ragdoll : 11 membres articulés au sol (tête à %.2f m du torse)" % spread)
 			_victim = _spawn_ped(World.TEST_AREA + Vector3(150.0, 0.0, 0.0), -1)
 			_car.global_transform = Transform3D(Basis(), World.TEST_AREA + Vector3(150.0, 0.6, -25.0))
 			_car.linear_velocity = Vector3(0.0, 0.0, 15.0)
@@ -244,7 +244,7 @@ func _physics_process(_delta: float) -> void:
 
 func _check_world() -> void:
 	_world = _main.get("world")
-	_check(_world.cities.size() == 4, "4 villes générées")
+	_check(_world.cities.size() == 5, "5 villes générées")
 	var space := _world.get_world_3d().direct_space_state
 	for c: CityGenerator in _world.cities:
 		var blocked := 0
@@ -289,12 +289,12 @@ func _check_mission_places() -> void:
 	rng.seed = 3
 	var ok := true
 	for c: CityGenerator in _world.cities:
-		for kind: int in 3:
+		for kind: int in MissionData.SIDE_JOBS.size():
 			var job := MissionData.side_job(kind, c, Vector2(c.size * 0.5, c.size * 0.5), rng)
 			for st: Dictionary in job["steps"]:
 				for p: Vector2 in ([st["at"]] if st.has("at") else []) + (st.get("points", []) as Array):
 					ok = ok and _is_road(space, c.street_point(p))
-	_check(ok, "boulots annexes : points sur la chaussée (4 villes × 3 types)")
+	_check(ok, "boulots annexes : points sur la chaussée (5 villes × 5 types)")
 
 
 func _check_phone_and_menu() -> void:

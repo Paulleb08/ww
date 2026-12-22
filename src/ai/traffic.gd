@@ -12,6 +12,8 @@ const DESPAWN: float = 240.0
 const PAINTS: Array[Color] = [Color(0.85, 0.85, 0.83), Color(0.42, 0.44, 0.47), Color(0.12, 0.12, 0.13), Color(0.08, 0.1, 0.2),
 	Color(0.35, 0.05, 0.06), Color(0.6, 0.6, 0.58), Color(0.15, 0.22, 0.18), Color(0.5, 0.42, 0.3)]
 
+const KIND_MIX: Array[StringName] = [&"berline", &"berline", &"citadine", &"citadine", &"citadine", &"suv", &"suv", &"utilitaire"]
+
 var world: World
 var player: Player
 var police: Police
@@ -82,6 +84,8 @@ func find_spawn(city: CityGenerator, focus: Vector3, min_d: float, max_d: float)
 ## Voiture posée sur la voie de droite au carrefour `node`, orientée selon `heading`, pilotée par un AIDriver.
 func spawn_car(city: CityGenerator, node: Vector2i, heading: Vector2i, paint: Color, mode: AIDriver.Mode) -> Vehicle:
 	var car := Vehicle.new()
+	if mode == AIDriver.Mode.CRUISE:
+		car.kind = KIND_MIX.pick_random()
 	car.paint = paint
 	var ai := AIDriver.new()
 	ai.world = world
