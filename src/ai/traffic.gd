@@ -6,6 +6,7 @@ extends Node
 
 const MAX_CARS: int = 12
 const MAX_PEDS: int = 24
+const HANGOUT_PEDS: int = 3 # habitants qui discutent au pied d'un immeuble
 const SPAWN_MIN: float = 70.0
 const SPAWN_MAX: float = 190.0
 const DESPAWN: float = 240.0
@@ -45,8 +46,8 @@ func _process(delta: float) -> void:
 	var civilians := 0
 	for node: Node in get_tree().get_nodes_in_group(&"pedestrians"):
 		var ped := node as Pedestrian
-		if ped.gang:
-			continue # cibles de mission : libérées par Missions
+		if ped.gang or ped.hero >= 0:
+			continue # cibles de mission et héros : gérés par Missions et Switcher
 		if ped.global_position.distance_to(focus) > DESPAWN and not _visible(ped.global_position):
 			ped.queue_free()
 		elif ped.tier < 0:
@@ -59,6 +60,8 @@ func _process(delta: float) -> void:
 		var spot := find_spawn(city, focus, SPAWN_MIN, SPAWN_MAX)
 		if not spot.is_empty():
 			_cars.append(spawn_car(city, spot["node"], spot["heading"], PAINTS.pick_random(), AIDriver.Mode.CRUISE))
+	if civilians + HANGOUT_PEDS <= MAX_PEDS and not city.hangouts.is_empty():
+		civilians += _spawn_group(city, city.hangouts.pick_random() as Transform3D, focus)
 	for k: int in 2:
 		if civilians + k < MAX_PEDS:
 			_spawn_pedestrian(city, focus)
@@ -137,6 +140,25 @@ func _spawn_pedestrian(city: CityGenerator, focus: Vector3) -> void:
 		get_parent().add_child(ped)
 		ped.global_position = pos
 		return
+
+
+## Petit groupe qui discute devant un hall, s'il est à portée, hors champ et libre.
+func _spawn_group(city: CityGenerator, spot: Transform3D, focus: Vector3) -> int:
+	var d := spot.origin.distance_to(focus)
+	if d < SPAWN_MIN * 0.4 or d > SPAWN_MAX or (d < 120.0 and _visible(spot.origin)):
+		return 0
+	for node: Node in get_tree().get_nodes_in_group(&"pedestrians"):
+		if (node as Node3D).global_position.distance_to(spot.origin) < 4.0:
+			return 0
+	for k: int in HANGOUT_PEDS:
+		var a := TAU * k / HANGOUT_PEDS + 0.4
+		var ped := Pedestrian.new()
+		ped.city = city
+		ped.state = Pedestrian.State.IDLE
+		get_parent().add_child(ped)
+		ped.global_position = spot.origin + Vector3(sin(a), 0.05, cos(a)) * 0.85
+		ped.rotation.y = a # face au centre du groupe
+	return HANGOUT_PEDS
 
 
 func _visible(pos: Vector3) -> bool:

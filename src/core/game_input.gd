@@ -76,6 +76,7 @@ func build_input_map() -> void:
 	_extend(&"ui_right", [_button(JOY_BUTTON_DPAD_RIGHT), _axis(JOY_AXIS_LEFT_X, 1.0)])
 	_extend(&"ui_accept", [_button(JOY_BUTTON_A)])
 	_extend(&"ui_cancel", [_button(JOY_BUTTON_B)])
+	_bind(&"switch", 0.5, [_button(JOY_BUTTON_DPAD_DOWN), _key(KEY_TAB)]) # maintenir : roue des personnages
 	# --- Debug (clavier seulement) ---
 	_bind(&"debug_weather", 0.5, [_key(KEY_F6)])
 	_bind(&"debug_time", 0.5, [_key(KEY_F7)])

@@ -1,5 +1,5 @@
 extends Node3D
-## Point d'entrée : monde ouvert, Loïc sur l'Île de Nantes, trois voitures garées, circulation,
+## Point d'entrée : monde ouvert, trois héros chez eux avec leur voiture, circulation,
 ## passants, police, autoradio, missions, HUD (radar, téléphone) et menus titre/pause.
 ## Debug clavier : F6 pluie, F7 +1 h, F8 ville suivante.
 
@@ -39,16 +39,16 @@ func _ready() -> void:
 	add_child(police)
 	player.died.connect(_on_player_down.bind("HOSPITALISÉ"))
 	police.busted.connect(_on_player_down.bind("INTERPELLÉ"))
-	var spawn := world.cities[0].spawn_point()
+	var spawn := _home(player.hero)
 	player.global_position = spawn
 	_safe_position = spawn
 	rig.set_target(player)
-	var paints: Array[Color] = [Color(0.42, 0.44, 0.47), Color(0.3, 0.06, 0.08), Color(0.08, 0.1, 0.18)]
-	for i: int in paints.size():
+	for i: int in Heroes.LIST.size():
 		var car := Vehicle.new()
-		car.paint = paints[i]
+		car.paint = Heroes.LIST[i]["car"]["paint"]
+		car.kind = Heroes.LIST[i]["car"]["kind"]
 		add_child(car)
-		car.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), spawn + Vector3(10.0 + i * 7.0, 0.6, 3.0)) # voie de droite, vers l'est
+		car.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), _home(i) + Vector3(10.0, 0.6, 3.0)) # voie de droite, vers l'est
 	missions = Missions.new()
 	missions.world = world
 	missions.player = player
@@ -63,6 +63,8 @@ func _ready() -> void:
 	missions.hud = hud
 	add_child(missions)
 	add_child(hud)
+	for i: int in Heroes.LIST.size():
+		hud.switcher.place(i, _home(i))
 	menu = GameMenu.new()
 	menu.missions = missions
 	add_child(menu)
@@ -85,6 +87,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		teleport(world.cities[_city_index].spawn_point())
 
 
+func _home(h: int) -> Vector3:
+	var home: Array = Heroes.LIST[h]["home"]
+	return world.cities[home[0]].street_point(home[1])
+
+
 func teleport(pos: Vector3) -> void:
 	var v := player.vehicle
 	if v != null:
@@ -97,15 +104,17 @@ func teleport(pos: Vector3) -> void:
 	_safe_position = pos
 
 
-## Partie chargée : Loïc reprend dans la ville de sa prochaine mission.
+## Partie chargée : chacun reprend dans la ville de sa prochaine mission.
 func _continue_game() -> void:
 	missions.load_game()
-	teleport(world.cities[missions.resume_city()].spawn_point())
+	teleport(missions.resume_point(player.hero))
+	for i: int in Heroes.LIST.size():
+		hud.switcher.place(i, missions.resume_point(i))
 
 
 ## Tombé dans un fleuve ou la mer : retour au dernier point sûr.
 ## Mort ou arrestation : mission échouée, avis levé, 10 % de l'argent perdu (frais d'hôpital ou
-## caution), Loïc repart à pied du point d'apparition de la ville.
+## caution), le héros repart à pied du point d'apparition de la ville.
 func _on_player_down(message: String) -> void:
 	var failed := not missions.active.is_empty()
 	missions.fail("")

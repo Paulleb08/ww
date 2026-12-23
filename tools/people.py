@@ -101,23 +101,28 @@ def white(co): return np.tile([1.0, 0.0, 0.0], (len(co), 1))
 
 
 # --- Tête ------------------------------------------------------------------------------------------
-def head_field(P, fem):
+# Trois visages d'homme : [largeur des ailes du nez, saillie de l'arête, épaisseur des lèvres, longueur du menton, pommettes]
+FACES = ((1.0, 0.0, 1.0, 0.0, 0.0), (1.38, -.0035, 1.45, .002, .002), (.95, .0035, 1.08, -.005, -.001))
+
+
+def head_field(P, fem, face=0):
+    nw, nb, lt, ch, ck = FACES[face]
     w = .95 if fem else 1.0
     Q = P.copy(); Q[..., 0] = np.abs(Q[..., 0]) / w                                   # symétrie
     d = ell(Q, (0, -.018, 1.700), (.0775, .096, .088))                                 # crâne
     d = smin(d, ell(Q, (0, .032, 1.655), (.062, .060, .074)), .03)                      # massif facial
     d = smin(d, ell(Q, (0, .044, 1.606), (.046 if fem else .053, .046, .036)), .022)    # mandibule
     d = smin(d, ell(Q, (.036, .012, 1.622), (.024 if not fem else .02, .035, .032)), .025)  # angle de la mâchoire
-    d = smin(d, ell(Q, (0, .078, 1.584), (.016, .013, .012)), .018)                     # menton
-    d = smin(d, ell(Q, (.043, .060, 1.660), (.019, .017, .013)), .02)                   # pommette
+    d = smin(d, ell(Q, (0, .078, 1.584 + ch), (.016, .013, .012)), .018)                     # menton
+    d = smin(d, ell(Q, (.043 + ck, .060 + ck, 1.660), (.019, .017, .013)), .02)                   # pommette
     d = smin(d, cap(Q, (.012, .087, 1.703), (.044, .072, 1.702), .0075 if not fem else .005, .006), .014)  # arcade
     d = -smin(-d, ell(Q, (.0315, .097, 1.684), (.0165, .016, .0115)), .010)             # orbite
-    d = smin(d, cap(Q, (0, .090, 1.692), (0, .110, 1.653), .0062, .0095), .010)         # arête du nez
-    d = smin(d, ell(Q, (.0105, .099, 1.648), (.0072, .010, .0065)), .006)               # ailes du nez
-    d = -smin(-d, ell(Q, (.0062, .102, 1.6415), (.0032, .006, .003)), .002)             # narines
+    d = smin(d, cap(Q, (0, .090 + nb, 1.692), (0, .110 + nb * .3, 1.653), .0062 * (1 + (nw - 1) * .6), .0095 * (1 + (nw - 1) * .5)), .010)         # arête du nez
+    d = smin(d, ell(Q, (.0105 * nw, .099, 1.648), (.0072 * nw, .010, .0065)), .006)               # ailes du nez
+    d = -smin(-d, ell(Q, (.0062 * nw, .102, 1.6415), (.0032 * nw, .006, .003)), .002)             # narines
     d = smin(d, ell(Q, (0, .083, 1.618), (.021, .012, .010)), .012)                     # philtrum
-    d = smin(d, ell(Q, (.004, .0925, 1.6165), (.0195, .0068, .0042)), .004)             # lèvre supérieure
-    d = smin(d, ell(Q, (0, .0915, 1.6065), (.0175, .0072, .0052)), .004)                # lèvre inférieure
+    d = smin(d, ell(Q, (.004, .0925 + (lt - 1) * .004, 1.6165 + (lt - 1) * .003), (.0195, .0068 * lt, .0042 * lt)), .004)             # lèvre supérieure
+    d = smin(d, ell(Q, (0, .0915 + (lt - 1) * .004, 1.6065 - (lt - 1) * .003), (.0175, .0072 * lt, .0052 * lt)), .004)                # lèvre inférieure
     d = -smin(-d, ell(Q, (0, .101, 1.6118), (.024, .008, .0011)), .002)                 # bouche
     # paupières : bourrelet autour de l'œil, fendu
     lid = ell(Q, (.0315, .0785, 1.6835), (.0165, .0150, .0125))
@@ -134,12 +139,13 @@ def head_field(P, fem):
     return d
 
 
-def head(M, fem):
+def head(M, fem, face=0):
+    lt = FACES[face][2]
     p = Part().add("tete", lambda P: np.where(P[..., 2] > 1.575, -.02, (1.575 - P[..., 2]) - .02)).add("cou", lambda P: np.abs(P[..., 2] - 1.525) - .03).add("buste", lambda P: P[..., 2] - 1.468)
-    ob, co = mc("tete", lambda P: head_field(P, fem), (-.105, -.135, 1.43), (.105, .13, 1.80), .0032, M["peau"], 5200, p, h=.02, sm=1)
+    ob, co = mc("tete", lambda P: head_field(P, fem, face), (-.105, -.135, 1.43), (.105, .13, 1.80), .0032, M["peau"], 5200, p, h=.02, sm=1)
     def col(co):
         x, y, z = np.abs(co[:, 0]), co[:, 1], co[:, 2]
-        lip = np.minimum(ell(np.stack([x, y, z], 1), (.003, .0935, 1.6165), (.021, .010, .0050)), ell(np.stack([x, y, z], 1), (0, .0925, 1.6065), (.019, .010, .0058)))
+        lip = np.minimum(ell(np.stack([x, y, z], 1), (.003, .0935, 1.6165 + (lt - 1) * .003), (.021, .010 * lt, .0050 * lt)), ell(np.stack([x, y, z], 1), (0, .0925, 1.6065 - (lt - 1) * .003), (.019, .010 * lt, .0058 * lt)))
         lips = np.clip(-lip / .002 + .3, 0, 1)
         zb = 1.7065 + .10 * (x - .012) - 4.0 * np.maximum(x - .036, 0) ** 1.5
         brow = np.clip(1.4 - np.abs(z - zb) / (.0036 if fem else .0048), 0, 1) * (x > .011) * (x < .052) * (y > .05)
@@ -169,13 +175,18 @@ def hair(M, kind, fem):
         x, y, z = Q[..., 0], Q[..., 1], Q[..., 2]
         a = np.arctan2(P[..., 0], -P[..., 1] + .02)
         strand = .0022 * np.sin(a * 46 + 9 * np.sin(z * 31)) + .0016 * np.sin(a * 91 + z * 60)
-        th = {"court": .012, "ras": .004, "long": .017, "carre": .018, "chignon": .010}[kind]
+        th = {"court": .012, "ras": .004, "long": .017, "carre": .018, "chignon": .010, "degrade": .0035, "boucle": .016}[kind]
         d = ell(Q, (0, -.018, 1.700), (.0775 + th, .096 + th, .088 + th)) + strand
+        curl = .0032 * np.sin(P[..., 0] * 330 + 2 * np.sin(z * 210)) * np.sin(P[..., 1] * 310 + 2 * np.sin(P[..., 0] * 190)) * np.sin(z * 300)
         line = 1.735 + .012 * np.cos(x * 60) - np.clip((.052 - y) / .05, 0, 1) * .05 - np.clip((.0 - y) / .05, 0, 1) * (.075)   # implantation
         cut = (line - z) * .75
         d2 = np.maximum(d, cut)
         if kind == "court":
             d2 = smin(d2, ell(Q, (.0, .055, 1.772), (.055, .035, .018)) + strand, .02)
+        if kind == "degrade":                                                               # côtés ras, dessus crépu
+            d2 = smin(d2, np.maximum(ell(Q, (0, -.012, 1.722), (.076, .096, .082)) + curl * 1.3, 1.752 + .03 * np.clip(-y * 8, 0, 1) - z), .012)
+        if kind == "boucle":                                                                # boucles sur le dessus et le front
+            d2 = smin(np.maximum(ell(Q, (0, -.018, 1.700), (.0815, .100, .092)), cut), np.maximum(ell(Q, (0, -.008, 1.734), (.080, .096, .072)) + curl * 2.4, 1.738 + .04 * np.clip(-y * 8, 0, 1) - z), .012)
         if kind in ("long", "carre"):
             bot = 1.40 if kind == "long" else 1.565
             side = np.maximum(ell(Q, (0, -.030, 1.60), (.094 + .02 * np.clip((1.62 - z) * 5, 0, 1), .090, .25 if kind == "long" else .16)) + strand * 1.6, np.maximum(bot - z + .008 * np.sin(a * 13), z - 1.70))
@@ -193,7 +204,7 @@ def hair(M, kind, fem):
 def top(M, kind, fem):
     sh = .92 if fem else 1.0
     p = Part()
-    t = {"blouson": .016, "manteau": .020, "tshirt": .004, "chemise": .008, "uniforme": .018}[kind]
+    t = {"blouson": .016, "manteau": .020, "tshirt": .004, "chemise": .008, "uniforme": .018, "capuche": .021}[kind]
     bx = .150 * sh + t; wx = (.118 if fem else .142) + t; hx = (.158 if fem else .148) + t
     p.add("buste", lambda P: ell(P, (0, -.010, 1.335), (bx, .100 + t, .165)), .05)
     p.add("buste", lambda P: cap(P, (-.118 * sh, -.018, 1.418), (.118 * sh, -.018, 1.418), .046 + t * .7, .046 + t * .7), .07)
@@ -210,7 +221,7 @@ def top(M, kind, fem):
         p.add("bras" + n, lambda P, A=A, E=E, ra=ra: cap(P, A * [sh, 1, 1], E, ra * .94, ra * .84), .05)
         if kind != "tshirt":
             p.add("avant_bras" + n, lambda P, E=E, W=W, ra=ra: cap(P, E, W, ra * .86, ra * .70), .03)
-    low = {"blouson": .925, "manteau": .60, "tshirt": .93, "chemise": .91, "uniforme": .90}[kind]
+    low = {"blouson": .925, "manteau": .60, "tshirt": .93, "chemise": .91, "uniforme": .90, "capuche": .89}[kind]
     if kind == "manteau":
         for s, n in ((-1, "G"), (1, "D")):
             p.add("cuisse" + n, lambda P, s=s: cap(P, (s * .070, -.004, .92), (s * .088, 0, .58), .118, .125, (1, .95)), .08)
@@ -226,10 +237,18 @@ def top(M, kind, fem):
             d = np.minimum(d, np.maximum(ring, -(P[..., 1] - .030 - x * .9)) * .8 if False else np.maximum(ring, (P[..., 1] - .055) + (.03 - x) * .9))
             d = np.maximum(d, -ell(P, (0, .095, 1.485), (.030 + 0 * z, .055, .085)))        # encolure en V
         d = np.maximum(d, np.where(z > 1.462, (.056 - col), -1))                            # passage du cou
-        if kind in ("blouson", "uniforme"):                                                # bord côte
+        if kind == "capuche":                                                               # capuche tombée dans le dos, cordons, poche ventrale
+            hood = np.maximum(ell(P, (0, -.062, 1.478), (.112, .072, .062)), -ell(P, (0, -.030, 1.520), (.078, .062, .060)))
+            ring = np.maximum(ell(P, (0, -.004, 1.478), (.094, .086, .030)), .060 - col)
+            d = smin(smin(d, hood, .02), ring, .015)
+            d = np.minimum(d, np.minimum(cap(P, (-.028, .098, 1.462), (-.032, .108, 1.335), .0032, .0032), cap(P, (.028, .098, 1.462), (.030, .108, 1.350), .0032, .0032)))
+            d = np.minimum(d, np.maximum(np.maximum(d - .006, np.abs(z - 1.03) - .055), np.maximum(x - .115 + np.clip(z - 1.03, 0, 1) * .8, .02 - P[..., 1])))
+        if kind in ("tshirt", "capuche"):                                                   # bord côte de l'encolure
+            d = np.minimum(d, np.hypot(np.hypot(P[..., 0], P[..., 1] - .006) - .066, z - 1.474 + .10 * (P[..., 1] - .006)) - .0085)
+        if kind in ("blouson", "uniforme", "capuche"):                                                # bord côte
             d = np.minimum(d, np.maximum(np.abs(z - low - .022) - .022, np.abs(ell(P, (0, -.006, low + .02), (hx + .004, .112 + t, .3))) - .006))
         zip_ = np.maximum(np.maximum(np.abs(P[..., 0]) - .0045, .06 - P[..., 1]), z - 1.42)
-        if kind != "tshirt": d = np.where((np.abs(P[..., 0]) < .006) & (P[..., 1] > .04) & (z < 1.42), d - .0025, d)
+        if kind not in ("tshirt", "capuche"): d = np.where((np.abs(P[..., 0]) < .006) & (P[..., 1] > .04) & (z < 1.42), d - .0025, d)
         if kind == "tshirt": 
             for s, n in ((-1, "G"), (1, "D")):
                 pass
@@ -238,7 +257,7 @@ def top(M, kind, fem):
     def c(co):
         x, y, z = co.T
         ao = np.ones(len(co)); ax = np.abs(x); ao -= .5 * np.exp(-((ax - .165) / .03) ** 2) * (z < 1.38) * (z > 1.0) * .8
-        front = (np.abs(x) < .012) & (y > .03) & (z < 1.43)
+        front = (np.abs(x) < .012) & (y > .03) & (z < 1.43) & (kind != "capuche")
         return np.stack([ao, front * 1.0, ((z < low + .04) | (z > 1.47)) * 1.0], 1)
     return [colors(ob, c)]
 
@@ -352,9 +371,10 @@ def armature():
 def build(fem):
     M = dict(peau=material("peau", (.52, .31, .22), .5), oeil=material("oeil", (.75, .73, .70), .08), cheveux=material("cheveux", (.05, .03, .02), .55), haut=material("haut", (.055, .045, .04), .5),
         bas=material("bas", (.045, .07, .13), .9), chaussure=material("chaussure", (.03, .02, .015), .5), coiffe=material("coiffe", (.02, .03, .07), .7), cuir=material("cuir", (.012, .012, .013), .45), metal=material("metal", (.7, .7, .7), .2, 1))
-    h = head(M, fem); obs = [join(h, "visage")] # « tete » est déjà le nom de l'os
-    for k in (("long", "carre", "chignon") if fem else ("court", "ras")): obs += hair(M, k, fem)
-    for k in (("blouson", "manteau", "tshirt") if fem else ("blouson", "manteau", "tshirt", "uniforme")): obs += top(M, k, fem)
+    obs = [join(head(M, fem), "visage")] # « tete » est déjà le nom de l'os
+    if not fem: obs += [join(head(M, fem, k), "visage%d" % (k + 1)) for k in (1, 2)]
+    for k in (("long", "carre", "chignon") if fem else ("court", "ras", "degrade", "boucle")): obs += hair(M, k, fem)
+    for k in (("blouson", "manteau", "tshirt", "capuche") if fem else ("blouson", "manteau", "tshirt", "uniforme", "capuche")): obs += top(M, k, fem)
     obs += bottom(M, "pantalon", fem) + hands(M, fem) + hands(M, fem, True) + shoes(M, fem)
     if not fem: obs += headgear(M, "casquette") + headgear(M, "police") + belt(M)
     return obs
@@ -379,6 +399,10 @@ if __name__ == "__main__":
         if not fem:
             for o in obs: o.hide_render = o.name not in {"visage", "cheveux_ras", "haut_uniforme", "bas_pantalon", "mains", "chaussures", "coiffe_police", "ceinturon"}
             preview(shots + f"_{sexe}_3.png", (.7, 3.2, 1.35), (0, 0, .92), size=(420, 720), samples=8, lens=52)
+            for i, (v, hr, tp) in enumerate((("visage2", "degrade", "capuche"), ("visage3", "boucle", "tshirt"))):
+                for o in obs: o.hide_render = o.name not in {v, "cheveux_" + hr, "haut_" + tp, "bas_pantalon", "chaussures", "bras_nus" if tp == "tshirt" else "mains"}
+                preview(shots + f"_{sexe}_{4 + i}.png", (.28, .72, 1.62), (0, 0, 1.58), size=(620, 720), samples=12, lens=46)
+                preview(shots + f"_{sexe}_{6 + i}.png", (-1.4, -2.9, 1.5), (0, 0, .95), size=(420, 720), samples=8, lens=52)
         else:
             for o in obs: o.hide_render = o.name not in {"visage", "cheveux_carre", "haut_tshirt", "bas_pantalon", "bras_nus", "chaussures"}
             preview(shots + f"_{sexe}_3.png", (.7, 3.2, 1.35), (0, 0, .92), size=(420, 720), samples=8, lens=52)

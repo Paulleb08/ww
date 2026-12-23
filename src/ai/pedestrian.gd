@@ -4,9 +4,10 @@ extends CharacterBody3D
 ## fuient les coups de feu. Policiers (tier 0-4) : courent vers le joueur, l'interpellent à 1 étoile,
 ## tirent à partir de 2 étoiles. Mort (balles ou voiture) : ragdoll physique, membres articulés.
 ## Truands de mission (`gang`) : armés, ignorent la panique, tirent dès qu'ils poursuivent le joueur.
+## Héros au repos (`hero`) : se promène autour de son îlot, intouchable. IDLE : discute sur place.
 ## Les voitures ne collisionnent pas avec eux (couche 4) : le choc est détecté par proximité.
 
-enum State { WALK, FLEE, CHASE }
+enum State { WALK, FLEE, CHASE, IDLE }
 
 const WALK_SPEED: float = 1.4
 const RUN_SPEED: float = 5.2
@@ -23,6 +24,7 @@ var city: CityGenerator
 var block: Vector2i
 var tier: int = -1 # -1 = civil, sinon indice dans Police.TIERS
 var gang: bool = false
+var hero: int = -1 # indice dans Heroes.LIST quand le joueur incarne quelqu'un d'autre
 var target: Player
 var state: State = State.WALK
 var health: float = 40.0
@@ -62,7 +64,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _dead:
 		return
-	if _check_vehicle_hits():
+	if hero < 0 and _check_vehicle_hits():
 		return
 	var dir := Vector3.ZERO
 	var speed := WALK_SPEED
@@ -111,7 +113,7 @@ func _physics_process(delta: float) -> void:
 
 ## Appelé par call_group à chaque tir du joueur.
 func hear_shot(from: Vector3) -> void:
-	if tier < 0 and not gang and not _dead and global_position.distance_to(from) < HEAR_RANGE:
+	if tier < 0 and hero < 0 and not gang and not _dead and global_position.distance_to(from) < HEAR_RANGE:
 		panic(from)
 
 
@@ -134,7 +136,7 @@ func stand_down() -> void:
 
 
 func apply_damage(amount: float, at: Vector3, by_player: bool = true) -> void:
-	if _dead:
+	if _dead or hero >= 0:
 		return
 	health -= amount
 	Sfx.play(get_parent(), &"hit", at, -6.0)
@@ -235,6 +237,9 @@ func _rehome() -> void:
 		return
 	var l := city.to_local(global_position)
 	var b := Vector2i(floori((l.x - city.ring - city.street) / city.pitch), floori((l.z - city.ring - city.street) / city.pitch))
+	if hero >= 0 and not city.has_sidewalk(b.x, b.y):
+		_corners.clear() # quai, place : il attend sur place
+		return
 	_set_block(b if city.has_sidewalk(b.x, b.y) else block)
 
 
@@ -250,8 +255,11 @@ func _build_body() -> void:
 			"hat": "police" if tier < 2 else "casquette", "hat_color": uniform.darkened(0.3), "top_color": uniform, "leg_color": uniform.darkened(0.35)}, true)
 	elif gang: # blouson de cuir, jean
 		look.merge({"female": false, "hair": "ras", "top": "blouson", "bare": false, "leather": true, "hat": "", "top_color": Color(0.06, 0.05, 0.05), "leg_color": TROUSERS[0]}, true)
+	if hero >= 0:
+		look = Heroes.LIST[hero]["look"]
 	_human = HumanBody.create(look)
-	_human.scale = Vector3.ONE * randf_range(0.94, 1.05) # tailles variées
+	if hero < 0:
+		_human.scale = Vector3.ONE * randf_range(0.94, 1.05) # tailles variées
 	add_child(_human)
 	if tier >= 0 or gang:
 		_human.add_gun()

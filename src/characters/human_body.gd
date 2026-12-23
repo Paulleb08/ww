@@ -26,7 +26,7 @@ var _bodies: Array[RigidBody3D] = []
 var _offsets: Array[Transform3D] = []
 
 
-## look : {female, hair, top, hat, belt, bare, skin, hair_color, top_color, leg_color, shoe_color, leather, beard}
+## look : {female, face (0-2, homme), hair, top, under, hat, belt, bare, skin, hair_color, top_color, leg_color, shoe_color, leather, beard}
 static func create(look: Dictionary) -> HumanBody:
 	var body := HumanBody.new()
 	body._dress(look)
@@ -35,12 +35,13 @@ static func create(look: Dictionary) -> HumanBody:
 
 static func random_look() -> Dictionary:
 	var female := randf() < 0.5
-	var top: String = (["blouson", "manteau", "tshirt"] as Array[String]).pick_random()
+	var top: String = (["blouson", "manteau", "tshirt", "capuche"] as Array[String]).pick_random()
 	var skin: Color = Pedestrian.SKINS.pick_random()
 	var hair_color: Color = Pedestrian.HAIR[randi() % (Pedestrian.HAIR.size() if skin.r > 0.6 else 2)]
 	return {
 		"female": female, "top": top, "bare": top == "tshirt", "leather": top == "blouson" and randf() < 0.35,
-		"hair": (["long", "carre", "chignon"] if female else ["court", "court", "ras"]).pick_random(),
+		"hair": (["long", "carre", "chignon"] if female else ["court", "court", "ras", "degrade", "boucle"]).pick_random(),
+		"face": randi() % 3,
 		"hat": "casquette" if not female and randf() < 0.12 else "",
 		"skin": skin, "hair_color": hair_color,
 		"top_color": Pedestrian.CLOTHES.pick_random(), "leg_color": Pedestrian.TROUSERS.pick_random(),
@@ -53,13 +54,16 @@ func _dress(look: Dictionary) -> void:
 	var model := (load("res://assets/people/%s.glb" % ("femme" if female else "homme")) as PackedScene).instantiate() as Node3D
 	add_child(model)
 	skeleton = model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var face: int = 0 if female else int(look.get("face", 0))
 	var keep := {
-		"visage": null, "cheveux_" + String(look.get("hair", "court")): _tinted(SKIN, look.get("hair_color", Color(0.05, 0.035, 0.025)), {"mode": 1}),
+		"visage" if face == 0 else "visage%d" % (face + 1): null, "cheveux_" + String(look.get("hair", "court")): _tinted(SKIN, look.get("hair_color", Color(0.05, 0.035, 0.025)), {"mode": 1}),
 		"haut_" + String(look.get("top", "blouson")): _cloth(look.get("top_color", Color(0.05, 0.045, 0.04)), look.get("leather", false)),
 		"bas_pantalon": _cloth(look.get("leg_color", Color(0.06, 0.09, 0.15)), false),
 		"bras_nus" if look.get("bare", false) else "mains": null,
 		"chaussures": _cloth(look.get("shoe_color", Color(0.035, 0.028, 0.022)), true),
 	}
+	if look.has("under"): # tee-shirt visible dans l'encolure du blouson
+		keep["haut_tshirt"] = _cloth(look["under"], false)
 	var hat: String = look.get("hat", "")
 	if hat != "":
 		keep.erase("cheveux_" + String(look.get("hair", "court"))) # la coiffe traverserait les mèches

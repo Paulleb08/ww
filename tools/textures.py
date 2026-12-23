@@ -127,6 +127,13 @@ def enduit():          # 5 m : enduit taloché, faïençage, éclats laissant vo
 
 
 @tex
+def crepi():           # 2,5 m : enduit gratté propre des pavillons et des façades ravalées
+    f = noise(200, 150, 3); g = noise(90, 151, 4); b = noise(4, 152, 5); streak = step(noise((2, 40), 153, 4), .62, .9)
+    c = np.broadcast_to(col(.84, .82, .79), (N, N, 3)) * (.90 + .14 * f)[..., None] * (.93 + .12 * b)[..., None] * (1 - .07 * streak)[..., None]
+    save("crepi", c, f * .0022 + g * .0016, .92 + .05 * f, 2.5, size=512)
+
+
+@tex
 def brique():          # 3 m : briques de parement
     e, k, _, _ = slabs(42, 13, 61, 0); r = rng(62).random((42 * 13, 4)); j = 1 - step(e * 3.0, .004, .009); f = noise(260, 63, 3); b = noise(4, 64, 6)
     c = np.stack([.40 + .20 * r[k][..., 0], .20 + .11 * r[k][..., 0], .145 + .08 * r[k][..., 1]], -1) * (.75 + .5 * f)[..., None]

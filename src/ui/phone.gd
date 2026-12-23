@@ -1,6 +1,6 @@
 class_name Phone
 extends PanelContainer
-## Téléphone de Loïc (à pied) : croix haut pour l'ouvrir, haut/bas pour naviguer, A pour valider,
+## Téléphone du héros (à pied) : croix haut pour l'ouvrir, haut/bas pour naviguer, A pour valider,
 ## B pour revenir ou raccrocher. Menus : Contacts (appel), Messages (SMS), Boulots (missions
 ## annexes), Sauvegarder. Clavier : flèches, Entrée, Retour arrière.
 
@@ -110,8 +110,8 @@ func select() -> void:
 			close()
 			return
 		"jobs":
-			if m.story_index < 1:
-				hud.toast("Termine « Retour au pays » pour débloquer les boulots.", 3.0)
+			if m.done.is_empty():
+				hud.toast("Termine une première mission pour débloquer les boulots.", 3.0)
 			elif not m.start_side_job(index):
 				hud.toast("Disponible en ville, hors mission.", 2.5)
 			close()
@@ -125,10 +125,11 @@ func call_contact(i: int) -> void:
 	var c: Dictionary = MissionData.CONTACTS[i]
 	var who := String(c["name"]).get_slice(" ", 0)
 	var line := String(c["idle"])
-	if not m.story_done() and int(MissionData.story()[m.story_index]["contact"]) == i and m.active.is_empty():
-		var start := m.next_start()
-		line = "J'ai besoin de toi. Retrouve-moi à %s, je t'ai mis un point sur le GPS." % hud.world.zone_name(start)
-	hud.say("Loïc", "Allô ?", 1.2)
+	var h := hud.player.hero
+	var next := m.next_mission(h)
+	if not next.is_empty() and int(next["contact"]) == i and m.active.is_empty():
+		line = "On a besoin de vous. Rendez-vous ici : %s. Le point est sur le GPS." % hud.world.zone_name(m.next_start(h))
+	hud.say(Heroes.LIST[h]["name"], "Allô ?", 1.2)
 	hud.say(who, line, 2.0 + line.length() * 0.04)
 
 

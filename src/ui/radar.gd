@@ -1,7 +1,7 @@
 class_name Radar
 extends Control
 ## Radar circulaire orienté comme la caméra : rues de la ville (tronçons carrossables), eau,
-## autoroutes, balises (mission en jaune, cibles en rouge, police en bleu/rouge) ramenées au bord
+## autoroutes, balises (mission en jaune, autres héros à leur couleur, cibles en rouge, police en bleu/rouge) ramenées au bord
 ## quand elles sont hors de portée. Anneau santé (gauche, vert) / gilet (droite, bleu).
 
 const RADIUS: float = 110.0
@@ -69,8 +69,12 @@ func _draw() -> void:
 		_line(c, a, z, Color(0.75, 0.7, 0.55), maxf(World.HIGHWAY_WIDTH / _scale, 2.0))
 	# Balises
 	var m := hud.missions
-	if m.active.is_empty() and m.next_start() != Vector3.INF:
-		_blip(c, m.next_start(), Color(1.0, 0.78, 0.1), 7.0)
+	var hero := hud.player.hero
+	for i: int in Heroes.LIST.size():
+		if i != hero and is_instance_valid(hud.switcher.others[i]):
+			_blip(c, hud.switcher.others[i].global_position, Heroes.LIST[i]["color"], 4.5, false)
+	if m.active.is_empty() and m.next_start(hero) != Vector3.INF:
+		_blip(c, m.next_start(hero), Color(1.0, 0.78, 0.1), 7.0)
 	if m.goal != Vector3.INF:
 		_blip(c, m.goal, Color(1.0, 0.85, 0.2), 7.0)
 	for t: Node3D in m.targets:

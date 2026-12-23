@@ -23,7 +23,7 @@ const SKY_SHADER := "res://src/world/shaders/sky.gdshader"
 static var quality: int = 2
 
 @export var minutes_per_day: float = 24.0
-var hour: float = 18.5
+var hour: float = 10.0
 var raining: bool = false
 var wetness: float = 0.0
 var overcast: float = 0.0

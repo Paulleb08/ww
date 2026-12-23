@@ -26,7 +26,7 @@ func _ready() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(620.0, 0.0)
+	panel.custom_minimum_size = Vector2(860.0, 0.0)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.07, 0.07, 0.08, 0.92)
 	style.set_content_margin_all(32.0)
@@ -43,6 +43,7 @@ func _ready() -> void:
 	box.add_child(_title)
 	_text = Label.new()
 	_text.add_theme_font_size_override(&"font_size", 22)
+	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_text)
 	_buttons = VBoxContainer.new()
 	_buttons.add_theme_constant_override(&"separation", 8)
@@ -89,7 +90,7 @@ func show_page(p: String) -> void:
 			_add("Quitter", get_tree().quit)
 		"pause":
 			_title.text = "PAUSE"
-			_text.text = "%s €   ·   Histoire %d / %d   ·   Boulots %d" % [Hud._thousands(missions.money), missions.story_index, MissionData.story().size(), missions.jobs_done]
+			_text.text = "%s €   ·   Histoire %d / %d   ·   Boulots %d" % [Hud._thousands(missions.money), missions.done.size(), missions.story.size(), missions.jobs_done]
 			_add("Reprendre", close)
 			_add("Missions", show_page.bind("missions"))
 			var gfx := _add(_quality_label(), Callable())
@@ -110,10 +111,13 @@ func show_page(p: String) -> void:
 		"missions":
 			_title.text = "MISSIONS"
 			var lines := PackedStringArray()
-			var story := MissionData.story()
-			for i: int in story.size():
-				var mark := "✓" if i < missions.story_index else ("▶" if i == missions.story_index else "·")
-				lines.append("%s  %s  (%s)" % [mark, story[i]["title"], MissionData.CONTACTS[int(story[i]["contact"])]["name"]])
+			for h: int in [0, 1, 2, MissionData.TRIO]: # avancement par héros, puis missions communes
+				var parts := PackedStringArray()
+				for mission: Dictionary in missions.story:
+					if int(mission["hero"]) == h:
+						var next: bool = missions.next_mission(maxi(h, 0)) == mission
+						parts.append((("✓ " if missions.done.has(mission["title"]) else ("▶ " if next else "· ")) + String(mission["title"])).replace(" ", "\u00a0"))
+				lines.append("%s\n%s" % ["ENSEMBLE" if h < 0 else String(Heroes.LIST[h]["name"]).to_upper(), "   ".join(parts)])
 			_text.text = "\n".join(lines)
 			_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			_add("Retour", show_page.bind("pause"))

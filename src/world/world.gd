@@ -1,6 +1,6 @@
 class_name World
 extends Node3D
-## Monde ouvert de 8 × 8 km : les cinq villes, la campagne, la Méditerranée et les calanques,
+## Monde ouvert de 8 × 8 km : les cinq villes et leurs banlieues, la campagne, la Méditerranée et les calanques,
 ## les autoroutes qui les relient, le cycle jour/nuit et la synchronisation des feux tricolores.
 
 enum Light { GREEN, AMBER, RED }
@@ -19,8 +19,8 @@ const HIGHWAYS: Array = [
 	["A83", Vector2(-3200.0, 500.0), Vector2(-2700.0, 1500.0)], # Nantes → Bordeaux
 	["A10", Vector2(1300.0, -1500.0), Vector2(-2300.0, 1500.0)], # Paris → Bordeaux
 	["A6", Vector2(2200.0, -1500.0), Vector2(2450.0, -500.0)], # Paris → Lyon
-	["A7", Vector2(2850.0, 500.0), Vector2(2650.0, 2500.0)], # Lyon → Marseille
-	["A62-A9", Vector2(-2000.0, 2000.0), Vector2(2450.0, 2500.0)], # Bordeaux → Marseille
+	["A7", Vector2(2850.0, 500.0), Vector2(2650.0, 1500.0)], # Lyon → quartiers nord de Marseille
+	["A62-A9", Vector2(-2000.0, 2000.0), Vector2(2000.0, 2000.0)], # Bordeaux → Marseille
 ]
 
 var cities: Array[CityGenerator] = []
@@ -117,6 +117,10 @@ func city_index_at(pos: Vector3) -> int:
 func zone_name(pos: Vector3) -> String:
 	var i := city_index_at(pos)
 	if i >= 0:
+		var l := cities[i].to_local(pos)
+		for d: Array in cities[i].profile["districts"]:
+			if (d[0] as Rect2).has_point(Vector2(l.x, l.z)):
+				return "%s, %s" % [d[1], cities[i].profile["name"]]
 		return String(cities[i].profile["name"])
 	var p := Vector2(pos.x, pos.z)
 	for h: Array in HIGHWAYS:

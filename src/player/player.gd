@@ -1,6 +1,6 @@
 class_name Player
 extends CharacterBody3D
-## Loïc Kerjean à pied : marche/course analogique, sprint, franchissement, couverture, visée à l'épaule,
+## Le héros courant (Heroes.LIST) à pied : marche/course analogique, sprint, franchissement, couverture, visée à l'épaule,
 ## tir hitscan, rechargement, sélection d'arme, entrée/sortie de véhicule. Avant = -Z.
 
 const WALK_SPEED: float = 1.8
@@ -21,6 +21,8 @@ const WEAPONS: Array[Dictionary] = [
 	{"name": "Fusil à pompe", "damage": 12.0, "rate": 0.9, "mag": 6, "reserve": 24, "reload": 2.4, "range": 25.0, "spread": 0.08, "pellets": 8, "impulse": 6.0, "auto": false, "rumble": 0.8},
 ]
 
+var hero: int = 0
+var frozen: bool = false # changement de personnage en cours : ni commandes ni dégâts
 var rig: CameraRig
 var radio: Radio
 var vehicle: Vehicle
@@ -44,15 +46,13 @@ var _shape: CollisionShape3D
 var _human: HumanBody
 var _flash: OmniLight3D
 var _hit_cooldown: float = 0.0
+var _kits: Dictionary = {} # héros -> armes et gilet au moment où on l'a quitté
 
 
 func _ready() -> void:
 	add_to_group(&"player")
 	collision_mask = 1 | 2 | 4 # décor, véhicules, passants
 	floor_max_angle = deg_to_rad(60.0) # monte les bordures de trottoir (15 cm) sans saut
-	for w: Dictionary in WEAPONS:
-		mag.append(w["mag"])
-		reserve.append(w["reserve"])
 	_shape = CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.32
@@ -60,14 +60,14 @@ func _ready() -> void:
 	_shape.shape = capsule
 	_shape.position.y = 0.9
 	add_child(_shape)
-	_build_body()
+	become(hero)
 
 
 func _physics_process(delta: float) -> void:
 	_fire_cooldown -= delta
 	_flash_timer -= delta
 	_flash.visible = _flash_timer > 0.0
-	if dead:
+	if dead or frozen:
 		return
 	if vehicle != null:
 		_drive_controls()
@@ -261,7 +261,7 @@ func _report(crime: Police.Crime) -> void:
 
 ## Balle ou choc : le gilet pare-balles encaisse d'abord.
 func apply_damage(amount: float, _at: Vector3 = Vector3.ZERO) -> void:
-	if dead:
+	if dead or frozen:
 		return
 	var absorbed := minf(armor, amount * 0.7)
 	armor -= absorbed
@@ -362,9 +362,35 @@ func _drive_controls() -> void:
 
 # --- Corps articulé procédural -------------------------------------------------------------------
 
+## Le joueur devient le héros `i` : on range les armes de l'un et on reprend celles de l'autre.
+func become(i: int) -> void:
+	if _human != null:
+		_kits[hero] = [mag, reserve, weapon_index, armor]
+		remove_child(_human)
+		_human.queue_free()
+	hero = i
+	health = 100.0
+	velocity = Vector3.ZERO
+	in_cover = false
+	_reload_timer = 0.0
+	if _kits.has(i):
+		mag = _kits[i][0]
+		reserve = _kits[i][1]
+		weapon_index = _kits[i][2]
+		armor = _kits[i][3]
+	else:
+		mag = PackedInt32Array()
+		reserve = PackedInt32Array()
+		for w: Dictionary in WEAPONS:
+			mag.append(w["mag"])
+			reserve.append(w["reserve"])
+		weapon_index = Heroes.LIST[i]["weapon"]
+		armor = 0.0
+	_build_body()
+
+
 func _build_body() -> void:
-	_human = HumanBody.create({"hair": "court", "top": "blouson", "leather": true, "top_color": Color(0.12, 0.09, 0.07), "leg_color": Color(0.13, 0.19, 0.3),
-		"shoe_color": Color(0.09, 0.055, 0.03), "skin": Color(0.8, 0.62, 0.5), "hair_color": Color(0.05, 0.033, 0.02), "beard": 0.8})
+	_human = HumanBody.create(Heroes.LIST[hero]["look"])
 	add_child(_human)
 	_human.add_gun()
 	_flash = OmniLight3D.new()

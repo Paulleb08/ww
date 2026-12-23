@@ -7,6 +7,7 @@ extends Node
 ## ragdoll, piéton renversé, interpellation, tirs de la police, car-jacking, avis de recherche semé ;
 ## missions (positions sur la chaussée, déroulé complet, truands, fuyard, échec au chrono, sauvegarde),
 ## téléphone, menu pause.
+## PART=monde ou PART=missions n'exécute qu'une moitié (à lancer en parallèle).
 ## Code de sortie 1 en cas d'échec.
 
 var _failures: int = 0
@@ -23,6 +24,8 @@ var _victim: Pedestrian
 var _cop: Pedestrian
 var _busted: bool = false
 var _missions: Missions
+var _switcher: Switcher
+var _part: String = OS.get_environment("PART")
 
 
 func _ready() -> void:
@@ -52,11 +55,14 @@ func _physics_process(_delta: float) -> void:
 	match _frame:
 		30:
 			_player = _main.get("player")
-			_check_world()
+			_world = _main.get("world")
+			if _part != "missions":
+				_check_world()
 			_police = _main.get("police")
 			_traffic = _main.get("traffic")
 			_police.busted.connect(func() -> void: _busted = true)
 			_missions = _main.get("missions")
+			_switcher = (_main.get("hud") as Hud).switcher
 			_missions.process_mode = Node.PROCESS_MODE_DISABLED # pas de mission déclenchée par les tests J1-J3
 			_missions.save_path = "user://selftest_save.json"
 			for v: Node in get_tree().get_nodes_in_group(&"vehicles"):
@@ -69,6 +75,9 @@ func _physics_process(_delta: float) -> void:
 			_wall(Vector3(6.0, 3.0, 0.5), World.TEST_AREA + Vector3(60.0, 1.5, -1.5)) # mur haut
 			_wall(Vector3(6.0, 0.15, 20.0), World.TEST_AREA + Vector3(80.0, 0.075, -12.0)) # trottoir
 		31:
+			if _part == "missions":
+				_frame = 2499
+				return
 			_check(_player._try_enter_vehicle() and _player.vehicle == _car, "entrée dans le véhicule")
 			Input.action_press(&"veh_accelerate")
 		331: # 5 s plein gaz
@@ -185,6 +194,9 @@ func _physics_process(_delta: float) -> void:
 			_player.global_position += Vector3(0.0, 0.0, 150.0) # hors de la zone de recherche
 		2100:
 			_check(_police.level == 1, "toujours recherché juste après avoir quitté la zone")
+		2500 when _part == "monde":
+			_check(_police.level == 0, "avis de recherche semé hors de vue")
+			_finish()
 		2500: # Police.evade_time(1) = 8 s hors de vue et hors zone
 			_check(_police.level == 0, "avis de recherche semé hors de vue")
 			_check_mission_places()
@@ -193,21 +205,22 @@ func _physics_process(_delta: float) -> void:
 			if _player.vehicle != null:
 				_player.exit_vehicle()
 			_missions.start_story()
-			_check(_missions.step["do"] == "talk" and String(_missions.active["title"]) == "Retour au pays", "mission 1 : lancée, dialogue")
+			_check(_missions.step["do"] == "talk" and String(_missions.active["title"]) == "Les Tilleuls", "mission 1 : lancée, dialogue")
 			_missions.set("_talk_time", 0.0)
 		2505:
-			_check(_missions.step["do"] == "car" and is_instance_valid(_missions.mission_car), "mission 1 : voiture d'Erwan posée")
+			_check(_missions.step["do"] == "car" and is_instance_valid(_missions.mission_car), "mission 1 : camionnette posée")
 			_player.enter_vehicle(_missions.mission_car)
 		2510:
 			_check(_missions.step["do"] == "deliver" and _missions.goal != Vector3.INF and _missions.time_left > 100.0, "mission 1 : livraison chronométrée")
+			_check(_switcher.blocked() != "", "personnages : pas de changement libre en mission")
 			_missions.mission_car.global_position = _missions.goal + Vector3.UP * 0.6
 			_missions.mission_car.linear_velocity = Vector3.ZERO
 		2530:
-			_check(_missions.active.is_empty() and _missions.story_index == 1 and _missions.money == 300, "mission 1 réussie : +300 €")
+			_check(_missions.active.is_empty() and _missions.done.size() == 1 and _missions.money == 300, "mission 1 réussie : +300 €")
 			_check(_missions.sms.size() == 1 and Missions.has_save(_missions.save_path), "SMS reçu, partie sauvegardée")
 			_missions.money = 0
-			_missions.story_index = 0
-			_check(_missions.load_game() and _missions.money == 300 and _missions.story_index == 1, "sauvegarde relue")
+			_missions.done.clear()
+			_check(_missions.load_game() and _missions.money == 300 and _missions.done.has("Les Tilleuls"), "sauvegarde relue")
 			_player.exit_vehicle()
 			_check(_missions.start_side_job(2), "boulot annexe : contrat lancé")
 			_player.global_position = _missions.goal
@@ -224,27 +237,79 @@ func _physics_process(_delta: float) -> void:
 			_missions.time_left = 0.01
 		2570:
 			_check(_missions.active.is_empty() and _missions.jobs_done == 1, "livraison : échec au chrono")
-			_missions.story_index = 4 # « Grand cru » : fuyard à Bordeaux
-			_player.global_position = _missions.next_start()
+			_finish_until("La salle de boxe") # fuyard
+			_player.global_position = _missions.next_start(0)
 			_missions.start_story()
 			_missions.set("_talk_time", 0.0)
 		2580:
 			var runner: Vehicle = null
 			if not _missions.targets.is_empty():
 				runner = _missions.targets[0] as Vehicle
-			_check(_missions.step["do"] == "destroy" and runner != null and runner.ai.reckless, "Grand cru : voiture des voleurs en fuite")
+			_check(_missions.step["do"] == "destroy" and runner != null and runner.ai.reckless, "La salle de boxe : voiture des incendiaires en fuite")
 			if runner != null:
 				runner.engine_health = 0.0
+			_police.clear()
 		2600:
-			_check(_missions.active.is_empty() and _missions.story_index == 5 and _missions.money == 2500, "Grand cru : voiture détruite, mission réussie (+1200 €)")
+			_check(_missions.active.is_empty() and _missions.done.has("La salle de boxe") and _missions.money == 2500, "La salle de boxe : voiture détruite, mission réussie (+1200 €)")
+			_check(_missions.next_mission(0).is_empty() or int(_missions.next_mission(0)["act"]) > 1, "histoire : Moussa a fini son premier acte")
+			_check(_missions.next_mission(1)["title"] == "Les Cigales" and _missions.next_mission(2)["title"] == "Retour au pays", "histoire : Yanis et Loïc ont le leur")
+			_player.mag[1] = 3
+			_switcher.switch_to(1)
+			_check(_switcher.busy and _player.frozen, "personnages : départ vers Yanis")
+		3100:
+			var z := _world.zone_name(_player.global_position)
+			_check(not _switcher.busy and not _player.frozen and _player.hero == 1 and z.contains("Quartiers Nord"), "personnages : Yanis, à %s" % z)
+			_check(_player.mag[1] == 15 and _missions.money == 0 and is_instance_valid(_switcher.others[0]) and _switcher.others[1] == null, "personnages : armes et argent propres à chacun, Moussa reste sur place")
+			_switcher.others[0].apply_damage(500.0, Vector3.ZERO)
+			_check(is_instance_valid(_switcher.others[0]) and _player.rig.camera.current and Engine.time_scale == 1.0, "personnages : héros au repos intouchable, caméra rendue")
+			var cigales := _world.cities[CityData.MARSEILLE_NORD]
+			var group := 0
+			for spot: Transform3D in cigales.hangouts:
+				if group == 0:
+					group = _traffic._spawn_group(cigales, spot, _player.global_position)
+			_check(group == Traffic.HANGOUT_PEDS, "cité : %d pieds d'immeuble, un groupe y discute" % cigales.hangouts.size())
+			_finish_until("Le Crayon") # mission commune avec changement imposé
+			_player.become(2)
+			_switcher.place(1, _missions.resolve(CityData.LYON, Vector2(500.0, 300.0)))
+			_missions.start_story()
+			_missions.set("_talk_time", 0.0)
+		3400:
+			_check(not _switcher.busy and _player.hero == 1 and _missions.step["do"] == "car", "mission commune : passage à Yanis en cours de mission")
+			_missions.call("_succeed")
+			_check(Array(_missions.wallets) == [6500, 4000, 4000], "mission commune : chacun sa part %s" % [_missions.wallets])
+			_missions.wallets.fill(0)
+			_player.become(0)
+			_check(_missions.load_game() and _player.hero == 1 and _missions.money == 4000, "sauvegarde : héros et portefeuilles relus")
+			var old := FileAccess.open(_missions.save_path, FileAccess.WRITE)
+			old.store_string('{"story": 9, "money": 777, "jobs": 2, "sms": ["x"]}')
+			old.close()
+			_missions.load_game()
+			_check(_missions.wallets[2] == 777 and _missions.jobs_done == 2, "ancienne sauvegarde : l'argent de Loïc est gardé")
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_missions.save_path))
-			print("selftest : %s" % ("OK" if _failures == 0 else "%d échec(s)" % _failures))
-			get_tree().quit(1 if _failures > 0 else 0)
+			_finish()
+
+
+func _finish() -> void:
+	print("selftest : %s" % ("OK" if _failures == 0 else "%d échec(s)" % _failures))
+	get_tree().quit(1 if _failures > 0 else 0)
+
+
+## Marque comme réussies toutes les missions qui précèdent `title`, sauf celles des autres héros au même acte.
+func _finish_until(title: String) -> void:
+	var goal: Dictionary = {}
+	for m: Dictionary in _missions.story:
+		if m["title"] == title:
+			goal = m
+	_missions.done.clear()
+	for m: Dictionary in _missions.story:
+		if m == goal:
+			return
+		if int(m["act"]) < int(goal["act"]) or m["hero"] == goal["hero"]:
+			_missions.done.append(m["title"])
 
 
 func _check_world() -> void:
-	_world = _main.get("world")
-	_check(_world.cities.size() == 5, "5 villes générées")
+	_check(_world.cities.size() == 10, "5 villes et 5 banlieues générées")
 	var space := _world.get_world_3d().direct_space_state
 	for c: CityGenerator in _world.cities:
 		var blocked := 0
@@ -257,7 +322,7 @@ func _check_world() -> void:
 				probes += 1
 				if not _is_road(space, c.to_global(Vector3(p.x, 0.0, p.y))):
 					blocked += 1
-		_check(c.building_count > 80, "%s : %d bâtiments" % [c.name, c.building_count])
+		_check(c.building_count > 60, "%s : %d bâtiments" % [c.name, c.building_count])
 		_check(blocked == 0, "%s : %d/%d carrefours dégagés" % [c.name, probes - blocked, probes])
 		_check(_is_road(space, c.spawn_point()), "%s : point d'apparition sur la chaussée" % c.name)
 	var nantes := _world.cities[0]
@@ -294,7 +359,7 @@ func _check_mission_places() -> void:
 			for st: Dictionary in job["steps"]:
 				for p: Vector2 in ([st["at"]] if st.has("at") else []) + (st.get("points", []) as Array):
 					ok = ok and _is_road(space, c.street_point(p))
-	_check(ok, "boulots annexes : points sur la chaussée (5 villes × 5 types)")
+	_check(ok, "boulots annexes : points sur la chaussée (10 villes × 5 types)")
 
 
 func _check_phone_and_menu() -> void:

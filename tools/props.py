@@ -234,12 +234,215 @@ def arbre(name, seed, leaves, seg):
     lo.name = lo.data.name = name + "_feuilles"; return [tr, lo]
 
 
+# --- Cités, pavillons et signes distinctifs des villes ------------------------------------------------
+def loggia_dalle():
+    """Balcon filant de barre : dalle, joue et retour ; module 3 m × 2,8 m."""
+    return join([box("d", (3.0, 1.30, .17), (0, -.65, .085), M["blanc"]), box("j", (.12, 1.30, 2.63), (-1.44, -.65, 1.485), M["blanc"])], "loggia_dalle")
+
+
+def loggia_garde():
+    p = [box("g", (2.86, .05, .74), (.05, -1.27, .60), M["blanc"]), box("m", (2.88, .07, .05), (.05, -1.27, 1.06), M["blanc"])]
+    for x in (-1.3, 1.4): p.append(box("p", (.04, .04, 1.0), (x, -1.24, .60), M["blanc"]))
+    return join(p, "loggia_garde")
+
+
+def parabole():
+    d = lathe("d", [(0, .10), (.16, .085), (.30, .03), (.36, 0), (.365, -.01), (.30, .01), (0, .08)], M["blanc"], seg=18, axis="Y", pos=(0, -.42, .35))
+    return join([d, tube("b", [(0, 0, 0), (0, -.25, .02), (0, -.33, .33)], .02, M["acier"], 6), tube("l", [(0, -.35, .05), (0, -.80, .28)], .012, M["acier"], 5), box("t", (.07, .10, .07), (0, -.82, .30), M["noir"], .01)], "parabole")
+
+
+def linge():
+    r = np.random.default_rng(4); p = [tube("f", [(-1.3, 0, 1.0), (0, 0, .97), (1.3, 0, 1.0)], .006, M["acier"], 4)]; x = -1.15
+    for m in ("blanc", "drap_bleu", "drap_rouge", "blanc", "drap_ocre"):
+        w = r.uniform(.28, .55); h = r.uniform(.45, .85); n = 6; v = []; f = []
+        for j in range(3):
+            for i in range(n + 1): v.append((x + w * i / n, .035 * math.sin(i * 2.1 + j) * j, .985 - h * j / 2))
+        for j in range(2):
+            for i in range(n): a = j * (n + 1) + i; f.append([a, a + 1, a + n + 2, a + n + 1])
+        o = mesh_object("d", v, f, [material("linge_blanc" if m == "blanc" else m, {"blanc": (.75, .75, .73), "drap_bleu": (.10, .17, .36), "drap_rouge": (.42, .06, .06), "drap_ocre": (.55, .38, .16)}[m], .9)]); modifier(o, "SOLIDIFY", thickness=.004); p.append(o); x += w + .05
+    return join(p, "linge")
+
+
+def hall():
+    """Entrée d'immeuble : auvent béton, porte vitrée, interphone, boîtes aux lettres devinées derrière la vitre."""
+    p = [box("a", (4.2, 2.1, .22), (0, -1.05, 2.75), M["blanc"], .02), box("f", (3.6, .06, 2.64), (0, -.02, 1.32), M["vitre"]), box("s", (4.2, 2.1, .10), (0, -1.05, .05), M["blanc"], .01)]
+    for x in (-1.8, -.6, .6, 1.8): p.append(box("m", (.07, .10, 2.64), (x, -.05, 1.32), M["acier"], .006))
+    for z in (.10, 2.10, 2.60): p.append(box("t", (3.6, .10, .07), (0, -.05, z), M["acier"], .006))
+    for x in (-1.95, 1.95): p.append(box("po", (.20, .20, 2.64), (x, -1.9, 1.32), M["blanc"], .02))
+    p += [box("i", (.22, .05, .42), (-1.2, -.10, 1.35), M["acier"], .01), tube("b", [(.35, -.10, .85), (.35, -.14, .85), (.35, -.14, 1.45), (.35, -.10, 1.45)], .016, M["acier"], 6), box("l", (.5, .18, .06), (0, -.9, 2.62), M["lampe"], .01)]
+    return join(p, "hall")
+
+
+def jeu():
+    """Aire de jeux : tour, toboggan, filet, balançoire, sur sol souple."""
+    rg = material("jeu_rouge", (.50, .05, .04), .45); bl = material("jeu_bleu", (.03, .16, .42), .45); sol = material("sol_souple", (.28, .11, .07), .95)
+    p = [box("s", (9.0, 6.0, .04), (0, 0, .02), sol)]
+    for x in (-2.6, -1.2):
+        for y in (-.7, .7): p.append(box("m", (.10, .10, 2.6), (x, y, 1.3), M["bois"], .01))
+    p += [box("pl", (1.5, 1.5, .08), (-1.9, 0, 1.3), M["bois"], .01), extrude("t", [(-1.0, 2.55), (0, 3.2), (1.0, 2.55), (0, 3.12)], -2.8, -1.0, rg), box("g", (1.4, .05, .7), (-1.9, .72, 1.75), bl, .01), box("g", (1.4, .05, .7), (-1.9, -.72, 1.75), M["jaune"], .01)]
+    p.append(extrude("to", [(-.32, .0), (.32, .0), (.32, .22), (.28, .22), (.28, .04), (-.28, .04), (-.28, .22), (-.32, .22)], 0, 2.7, rg)); o = p[-1]; o.rotation_euler = (0, .50, 0); o.location = (-1.15, 0, 1.32); apply(o)
+    for k in range(5): p.append(tube("e", [(-2.75, -.5, .25 + k * .24), (-2.75, .5, .25 + k * .24)], .02, M["acier"], 5))
+    for x in (2.0, 4.2):
+        for s in (-1, 1): p.append(tube("b", [(x, s * .9, 0), (x, 0, 2.3)], .045, bl, 8))
+    p.append(tube("h", [(1.9, 0, 2.3), (4.3, 0, 2.3)], .045, bl, 8))
+    for x in (2.65, 3.55):
+        for s in (-1, 1): p.append(tube("c", [(x + s * .2, 0, 2.28), (x + s * .2, 0, .52)], .008, M["acier"], 4))
+        p.append(box("as", (.46, .20, .04), (x, 0, .50), M["noir"], .01))
+    return join(p, "jeu")
+
+
+def but():
+    """City-stade : but de hand surmonté d'un panier de basket."""
+    p = [box("t", (3.2, .10, .10), (0, 0, 2.05), M["blanc"]), box("p", (1.3, .05, .9), (0, -.10, 3.2), M["blanc"], .01), box("c", (.60, .055, .04), (0, -.105, 2.98), M["jaune"]), box("c", (.60, .055, .04), (0, -.105, 3.40), M["jaune"])]
+    for s in (-1, 1): p += [box("m", (.10, .10, 2.05), (s * 1.55, 0, 1.03), M["blanc"]), box("mm", (.09, .09, 3.3), (s * .5, .12, 1.65), M["acier"])]
+    ring = [(.23 * math.cos(a), -.42 + .23 * math.sin(a), 2.95) for a in np.linspace(0, math.tau, 13)[:-1]]
+    p.append(tube("a", ring, .012, material("cercle", (.65, .16, .02), .4), 5, closed=True))
+    for i in range(9): p.append(box("f", (.02, .02, 2.0), (-1.4 + i * .35, .55, 1.0), M["acier"]))
+    for i in range(5): p.append(box("f", (3.1, .02, .02), (0, .55, .2 + i * .42), M["acier"]))
+    return join(p, "but")
+
+
+def grille():
+    """Clôture de city-stade, module de 2 m × 3 m."""
+    p = [box("p", (.08, .08, 3.0), (-1, 0, 1.5), M["vert"])] + [box("h", (2.0, .04, .05), (0, 0, z), M["vert"]) for z in (.12, 1.1, 2.0, 2.95)]
+    for i in range(12): p.append(box("v", (.018, .018, 2.9), (-.92 + i * .165, 0, 1.5), M["vert"]))
+    return join(p, "grille")
+
+
+def conteneur():
+    p = [box("c", (1.30, .95, .95), (0, 0, .68), M["vert"], .05), box("l", (1.36, 1.02, .16), (0, .01, 1.22), M["jaune"], .06), tube("b", [(-.55, -.56, 1.1), (.55, -.56, 1.1)], .02, M["noir"], 6)]
+    for x in (-.5, .5):
+        for y in (-.35, .35): p.append(lathe("r", [(0, -.03), (.10, -.03), (.10, .03), (0, .03)], M["noir"], seg=12, axis="X", pos=(x, y, .10)))
+    return join(p, "conteneur")
+
+
+def haie():
+    """Haie taillée de 1 m : cœur sombre et feuillage en cartes."""
+    r = np.random.default_rng(11); core = box("c", (1.0, .55, 1.30), (0, 0, .65), M["feuilles_coeur"]); v, f, uv, nn = [], [], [], []
+    for i in range(110):
+        s = int(r.integers(5)); x = r.uniform(-.5, .5); y = r.uniform(-.28, .28); z = r.uniform(.08, 1.32)
+        n = Vector(((0, -1, 0), (0, 1, 0), (0, 0, 1), (0, -1, 0), (0, 1, 0))[s]); c = Vector((x, -.28, z)) if s in (0, 3) else (Vector((x, .28, z)) if s in (1, 4) else Vector((x, y, 1.32)))
+        n = (n + Vector(r.normal(0, .35, 3))).normalized(); t = n.cross(Vector(r.normal(0, 1, 3))).normalized(); b = n.cross(t); w = r.uniform(.15, .24); k = len(v); q = int(r.integers(4))
+        for a, d in ((-1, -1), (1, -1), (1, 1), (-1, 1)): v.append(c + t * a * w + b * d * w + n * r.uniform(.0, .05)); uv.append(((q % 2 + (a + 1) / 2) * .5, (q // 2 + (d + 1) / 2) * .5)); nn.append((n * .7 + Vector((0, 0, .5))).normalized())
+        f.append([k, k + 1, k + 2, k + 3])
+    lo = mesh_object("f", v, f, [M["feuilles"]]); u = lo.data.uv_layers.new(name="UVMap")
+    for l in lo.data.loops: u.data[l.index].uv = uv[l.vertex_index]
+    lo.data.normals_split_custom_set_from_vertices([tuple(x) for x in nn]); core.data.uv_layers.new(name="UVMap"); return join([lo, core], "haie")
+
+
+def boite_pav(): return join([box("p", (.07, .07, 1.05), (0, 0, .52), M["bois"]), box("b", (.34, .26, .30), (0, 0, 1.18), M["vert"], .02), box("f", (.24, .01, .035), (0, -.132, 1.25), M["noir"])], "boite_pav")
+
+
+def garage():
+    p = [box("f", (2.5, .06, 2.15), (0, 0, 1.075), M["blanc"])] + [box("l", (2.4, .03, .46), (0, -.04, .28 + i * .52), M["blanc"], .012) for i in range(4)]
+    for s in (-1, 1): p.append(box("m", (.10, .12, 2.25), (s * 1.28, -.02, 1.12), M["blanc"], .01))
+    return join(p + [box("t", (2.66, .12, .10), (0, -.02, 2.22), M["blanc"], .01), box("p", (.18, .04, .04), (0, -.07, .95), M["noir"], .01)], "garage")
+
+
+def porte_pav():
+    p = [box("d", (.96, .06, 2.12), (0, -.02, 1.21), M["peinture"], .01), box("v", (.22, .07, 1.1), (.18, -.025, 1.55), M["vitre"]), box("m", (1.5, 1.1, .15), (0, -.55, .075), M["pierre"], .01), box("m2", (1.8, 1.45, .07), (0, -.7, .035), M["pierre"], .01), extrude("a", [(0, 2.62), (-1.15, 2.42), (-1.15, 2.48), (0, 2.70)], -.95, .95, M["zinc"]), lathe("l", [(0, 0), (.06, .02), (.06, .16), (0, .18)], M["lampe"], seg=10, pos=(.75, -.10, 1.9)), box("po", (.03, .06, .14), (-.36, -.07, 1.15), M["acier"], .006)]
+    for s in (-1, 1): p.append(box("c", (.09, .09, 2.22), (s * .53, -.02, 1.26), M["blanc"], .01))
+    p.append(box("c", (1.15, .09, .09), (0, -.02, 2.33), M["blanc"], .01)); return join(p, "porte_pav")
+
+
+def volet():
+    """Paire de volets ouverts pour une baie de 1 × 1 (mise à l'échelle par le jeu)."""
+    p = []
+    for s in (-1, 1):
+        x = s * .77; p += [box("c", (.50, .035, 1.0), (x, -.02, .5), M["peinture"])] + [box("t", (.50, .025, .07), (x, -.045, z), M["peinture"]) for z in (.04, .50, .96)] + [box("m", (.05, .025, 1.0), (x + k * .225, -.045, .5), M["peinture"]) for k in (-1, 1)]
+        p += [box("l", (.40, .02, .05), (x, -.043, .13 + i * .105), M["peinture"], rot=(.5, 0, 0)) for i in range(8)]
+    return join(p, "volet")
+
+
+def texte(txt, size, mat, pos, depth=.012, rot=(math.pi / 2, 0, 0)):
+    c = bpy.data.curves.new("txt", "FONT"); c.body = txt; c.size = size; c.extrude = depth; c.align_x = "CENTER"; c.align_y = "CENTER"; c.resolution_u = 2
+    o = bpy.data.objects.new("txt", c); bpy.context.scene.collection.objects.link(o); active(o); bpy.ops.object.convert(target="MESH"); o = bpy.context.object
+    o.data.materials.clear(); o.data.materials.append(mat); o.location = pos; o.rotation_euler = rot; apply(o); return o
+
+
+def metro():
+    """Bouche de métro parisienne : trémie, garde-corps ajouré, deux mâts à lampe ambrée et plaque."""
+    p = [box("t", (2.7, 5.0, .012), (0, 0, .012), M["noir"])]
+    for i in range(9): p.append(box("m", (2.5, .30, .012), (0, 2.1 - i * .46, .022 - i * .0003), material("marche%d" % i, tuple([.30 * (1 - i / 9.5)] * 3), .9)))
+    for x in (-1.42, 1.42): p += [box("s", (.22, 5.2, .22), (x, 0, .11), M["pierre"], .02), box("h", (.07, 5.1, .06), (x, 0, 1.12), M["peinture"], .015)] + [tube("b", [(x, -2.4 + i * .40, .2), (x + .05, -2.4 + i * .40 + .1, .65), (x, -2.4 + i * .40, 1.1)], .018, M["peinture"], 5) for i in range(13)]
+    p += [box("s", (3.06, .22, .22), (0, -2.6, .11), M["pierre"], .02), box("h", (2.9, .07, .06), (0, -2.6, 1.12), M["peinture"], .015)] + [tube("b", [(-1.3 + i * .325, -2.6, .2), (-1.3 + i * .325 + .06, -2.6, .65), (-1.3 + i * .325, -2.6, 1.1)], .018, M["peinture"], 5) for i in range(9)]
+    for s in (-1, 1):
+        a = [(s * 1.42, 2.5, 0), (s * 1.45, 2.5, 1.4), (s * 1.42, 2.5, 2.6), (s * 1.30, 2.5, 3.4), (s * 1.05, 2.45, 3.85), (s * .85, 2.35, 3.78)]
+        p += [tube("m", a, [.10, .06, .05, .045, .04, .03], M["peinture"], 8), lathe("l", [(0, -.20), (.09, -.16), (.13, -.02), (.09, .10), (0, .14)], M["lampe"], seg=12, pos=(s * .85, 2.35, 3.66))]
+    p += [box("pl", (2.5, .07, .50), (0, 2.5, 3.02), M["peinture"], .02), box("pl2", (2.36, .09, .38), (0, 2.5, 3.02), material("fond_metro", (.55, .47, .28), .6), .01)]
+    for r in (0, 1): p.append(texte("METROPOLITAIN", .27, M["peinture"], (0, 2.5 + (.055 if r else -.055), 3.02), .004, (math.pi / 2, 0, math.pi * r)))
+    return join(p, "metro")
+
+
+def kiosque():
+    p = [lathe("b", [(1.35, 0), (1.35, .12), (1.25, .16), (1.25, 2.5), (1.55, 2.6), (1.58, 2.75), (1.25, 2.85), (1.15, 3.05), (.80, 3.45), (.25, 3.65), (.12, 3.8), (.10, 4.1), (0, 4.25)], M["peinture"], seg=8, angle=20), box("c", (1.6, .5, 1.25), (0, -1.05, 1.62), M["noir"], .01), box("t", (1.8, .75, .06), (0, -1.45, 1.0), M["peinture"], .01), extrude("a", [(-1.2, 2.5), (-2.1, 2.22), (-2.1, 2.27), (-1.2, 2.57)], -1.1, 1.1, M["peinture"])]
+    r = np.random.default_rng(2)
+    for i in range(14): p.append(box("j", (.20, .03, .27), (-.72 + (i % 7) * .24, -1.32 - .22 * (i // 7), 1.18), material("presse%d" % (i % 4), ((.6, .58, .52), (.45, .06, .06), (.08, .18, .38), (.62, .48, .10))[i % 4], .7), rot=(-.5, 0, 0)))
+    for s in (-1, 1): p.append(uvbox(box("aff", (.02, 1.0, 1.5), (s * 1.17, 0, 1.45), M["affiche"]), 1))
+    return join(p, "kiosque")
+
+
+def coque(L, W, H, mat, n=14, bow=.55):
+    """Coque lofée ; proue en -Y."""
+    v, f = [], []; m = 9
+    for i in range(n + 1):
+        t = i / n; y = -L / 2 + L * t; w = W / 2 * min(1, (math.sin(min(t / bow, 1) * math.pi / 2)) ** .7) * (1 - .22 * max(0, (t - .6) / .4)); sheer = H * (1 + .28 * (1 - t) ** 2)
+        for k in range(m): a = math.pi * k / (m - 1); v.append((math.copysign(abs(math.cos(a)) ** .75, math.cos(a)) * w, y, sheer - (sheer + .30 * min(t * 5, 1)) * math.sin(a) ** .8))
+    for i in range(n):
+        for k in range(m - 1): a = i * m + k; f.append([a, a + 1, a + m + 1, a + m])
+    f.append([n * m + k for k in range(m)]); deck = []
+    for i in range(n): a = i * m; f.append([a, a + m, a + 2 * m - 1, a + m - 1])
+    ob = mesh_object("coque", v, f, [mat]); bm = bmesh.new(); bm.from_mesh(ob.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(ob.data); bm.free(); return sharp(ob, 45)
+
+
+def pointu():
+    """Barque de pêche marseillaise."""
+    b = material("barque_bleu", (.04, .20, .42), .45)
+    return join([coque(5.6, 2.0, .75, M["blanc"]), box("l", (2.04, 4.4, .10), (0, .5, .74), b, .03), box("c", (.9, 1.1, .95), (0, .7, 1.15), M["blanc"], .05), box("v", (.92, .8, .32), (0, .7, 1.35), M["vitre"]), box("t", (1.05, 1.3, .05), (0, .7, 1.65), b, .02), tube("m", [(0, -1.2, .7), (0, -1.2, 3.0)], .04, M["bois"], 8), box("ba", (1.5, .25, .06), (0, -.9, .82), M["bois"], .01), box("fi", (.8, .8, .25), (0, 2.0, .85), material("filet", (.45, .22, .06), .95), .08)], "pointu")
+
+
+def voilier():
+    return join([coque(9.5, 3.0, 1.05, M["blanc"]), box("r", (1.7, 3.6, .42), (0, .4, 1.25), M["blanc"], .15), box("v", (1.74, 2.2, .14), (0, .3, 1.28), M["vitre"], .02), tube("m", [(0, -.6, 1.0), (0, -.6, 12.5)], .06, M["acier"], 8), tube("bo", [(0, -.6, 2.1), (0, 3.2, 2.1)], .05, M["acier"], 8), tube("vl", [(0, -.5, 2.22), (0, 1.3, 2.28), (0, 3.1, 2.22)], [.10, .16, .08], material("voile", (.10, .14, .28), .9), 8), box("ba", (1.4, .04, .04), (0, -.6, 7.5), M["acier"])] + [tube("h", [(0, y, 1.1), (0, -.6, 12.4)], .008, M["acier"], 4) for y in (-4.5, 4.4)], "voilier")
+
+
+def elephant():
+    """Grand éléphant mécanique nantais : 12 m, bois et acier, pavillon sur le dos. Champ de distance puis maillage."""
+    from people import Part, mc, ell, cap, smin
+    B = lambda P: P * 1.0
+    def body(P):
+        x = np.abs(P[..., 0]); Q = np.stack([x, P[..., 1], P[..., 2]], -1)
+        d = ell(P, (0, .6, 5.6), (2.25, 3.6, 2.35)); d = smin(d, ell(P, (0, -3.3, 7.0), (1.5, 1.7, 1.75)), .8)
+        d = smin(d, ell(Q, (.62, -3.7, 7.9), (.9, 1.1, .85)), .4)
+        pts = [(0, -4.6, 6.4), (0, -5.5, 5.2), (0, -5.75, 3.6), (0, -5.5, 2.1), (0, -6.1, 1.3)]
+        for i in range(4): d = smin(d, cap(P, pts[i], pts[i + 1], .78 - i * .14, .64 - i * .13), .18)
+        d = d + .035 * np.sin(P[..., 2] * 9.0) * (P[..., 1] < -4.7)                               # anneaux de la trompe
+        for y, z in ((-1.6, 5.0), (3.0, 5.0)):
+            k = (1.35, y - .25, 2.7); d = smin(d, cap(Q, (1.25, y, z), k, 1.05, .78), .45); d = smin(d, cap(Q, k, (1.35, y, .5), .74, .72), .2); d = smin(d, cap(Q, (1.35, y, .45), (1.35, y, .1), .85, .92), .1)
+        lat = np.abs(np.mod(P[..., 1] * 2.2 + .3 * np.sin(P[..., 2]), 1.0) - .5)                   # lattes de bois
+        return np.maximum(d + .045 * np.clip(.12 - lat, 0, 1) / .12, .02 - P[..., 2])
+    o, _ = mc("corps", body, (-2.6, -6.9, -.1), (2.6, 4.6, 9.2), .11, M["bois"], 9000, None, bone="x", sm=1)
+    p = [o]; steel = M["acier"]
+    for s in (-1, 1):
+        n = 14; v = [(s * 1.35, -3.5, 7.2)]
+        for i in range(n): a = math.tau * i / n; v.append((s * (2.3 + .9 * math.cos(a) * .9 + .55 * abs(math.sin(a))), -2.9 + 1.5 * math.cos(a) * .4 + .9 * math.cos(a), 6.9 + 1.9 * math.sin(a) - .3))
+        e = mesh_object("oreille", v, [[0, 1 + i, 1 + (i + 1) % n] for i in range(n)], [M["cuir_brun"]]); modifier(e, "SOLIDIFY", thickness=.09); p.append(sharp(e, 60))
+        p.append(tube("d", [(s * .85, -4.5, 6.0), (s * 1.0, -5.5, 5.2), (s * .95, -6.4, 5.2), (s * .85, -7.0, 5.7)], [.20, .17, .12, .03], material("ivoire", (.70, .64, .50), .4), 10))
+        p.append(lathe("o", [(0, .10), (.14, .06), (.18, 0)], M["noir"], seg=12, axis="X", pos=(s * 1.38, -4.2, 7.35)))
+        for y, z in ((-1.6, 5.0), (3.0, 5.0), (-1.85, 2.7), (2.75, 2.7)): p.append(lathe("ro", [(0, -.12), (.55, -.12), (.62, 0), (.55, .12), (0, .12)], steel, seg=16, axis="X", pos=(s * (2.25 if z > 4 else 2.1), y, z)))
+        p.append(tube("ba", [(s * 1.9, -2.2, 8.35), (s * 1.9, 3.2, 8.35)], .05, steel, 6))
+        for i in range(5): p.append(box("po", (.12, .12, 2.3), (s * 1.55, -1.6 + i * 1.1, 9.0), M["bois"], .02))
+    p += [box("pl", (3.9, 5.6, .16), (0, .6, 7.85), M["bois"], .03), extrude("to", [(-2.6, 10.1), (-2.6, 10.25), (.6, 11.5), (3.8, 10.25), (3.8, 10.1)], -2.0, 2.0, M["toile"]), box("fa", (.10, 5.0, .10), (0, .6, 11.5), M["jaune"], .02), box("ch", (5.0, 6.5, .5), (0, .8, 1.25), steel, .06)]
+    for x in (-1.9, 1.9):
+        for y in (-1.6, 3.2): p.append(lathe("r", [(0, -.25), (.62, -.25), (.66, -.2), (.66, .2), (.62, .25), (0, .25)], M["noir"], seg=18, axis="X", pos=(x * .35, y, .66)))
+    return join(p, "elephant")
+
+
 if __name__ == "__main__":
     shot = sys.argv[1] if len(sys.argv) > 1 else ""
-    reset(); mats(); M["toile"] = material("toile", (.32, .05, .05), .9); obs = []
+    reset(); mats(); M["toile"] = material("toile", (.32, .05, .05), .9); M["feuilles_coeur"] = material("feuilles_coeur", (.03, .05, .015), .95); M["cuir_brun"] = material("cuir_brun", (.16, .08, .04), .7); obs = []
     fe = feu(); lens = [o for o in fe if o.data.materials[0].name in ("feuvert", "orange", "rouge")]; body = join([o for o in fe if o not in lens], "feu")
     for o, n in zip(sorted(lens, key=lambda o: ("feuvert", "orange", "rouge").index(o.data.materials[0].name)), ("feu_0", "feu_1", "feu_2")): o.name = o.data.name = n; obs.append(o)
-    obs = [lampadaire(), body] + obs + [banc(), poubelle(), potelet(), boite(), horodateur(), armoire(), abribus(), morris(), terrasse(), scooter(), garde_corps(), corniche(), bandeau(), balcon(), encadrement(), lucarne(), souche(), antenne(), clim(), porte(), store()]
+    obs = [lampadaire(), body] + obs + [banc(), poubelle(), potelet(), boite(), horodateur(), armoire(), abribus(), morris(), terrasse(), scooter(), garde_corps(), corniche(), bandeau(), balcon(), encadrement(), lucarne(), souche(), antenne(), clim(), porte(), store(), loggia_dalle(), loggia_garde(), parabole(), linge(), hall(), jeu(), but(), grille(), conteneur(), haie(), boite_pav(), garage(), porte_pav(), volet(), metro(), kiosque(), pointu(), voilier(), elephant()]
     for n, s in (("arbre_a", 3), ("arbre_b", 8)): 
         obs += arbre(n, s, 1500, 10); far = arbre(n + "_loin", s, 170, 4); modifier(far[0], "DECIMATE", ratio=.30); obs += far
     for o in obs:

@@ -11,6 +11,7 @@ var radio: Radio
 var missions: Missions
 var phone: Phone
 var radar: Radar
+var switcher: Switcher
 
 var _info: Label
 var _top: Label
@@ -52,6 +53,9 @@ func _ready() -> void:
 	phone = Phone.new()
 	phone.hud = self
 	add_child(phone)
+	switcher = Switcher.new()
+	switcher.hud = self
+	add_child(switcher)
 
 
 func banner(title: String, duration: float, sub: String = "") -> void:
@@ -91,7 +95,8 @@ func _process(delta: float) -> void:
 	_timer.text = "%d:%02d" % [floori(missions.time_left / 60.0), int(missions.time_left) % 60]
 	_stars.text = "★".repeat(police.level) + "☆".repeat(5 - police.level) + "\n" + police.tier_name()
 	_stars.modulate.a = 1.0 if police.seen or police.level == 0 or fmod(Time.get_ticks_msec() / 400.0, 2.0) < 1.0 else 0.35 # clignote hors de vue
-	var top := "%s €" % _thousands(missions.money)
+	var top := "%s   %s €" % [Heroes.LIST[player.hero]["name"], _thousands(missions.money)]
+	_top.modulate = (Heroes.LIST[player.hero]["color"] as Color).lerp(Color.WHITE, 0.45)
 	var v := player.vehicle
 	if v == null:
 		var i := player.weapon_index

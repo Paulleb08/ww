@@ -12,6 +12,7 @@ const RECENTER_DELAY: float = 1.2
 var target: Node3D
 var vehicle: Vehicle
 var aiming: bool = false
+var frozen: bool = false # la roue des personnages prend le stick droit et la souris
 var cinematic: bool = false
 var yaw: float = 0.0
 var pitch: float = -0.2
@@ -77,6 +78,8 @@ func _behind_yaw() -> float:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if frozen:
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion := event as InputEventMouseMotion
 		yaw -= motion.relative.x * MOUSE_SENS
@@ -91,7 +94,7 @@ func _physics_process(delta: float) -> void:
 	if target == null:
 		return
 	var look := Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
-	if look != Vector2.ZERO:
+	if look != Vector2.ZERO and not frozen:
 		yaw -= look.x * PAD_SENS * delta
 		pitch = clampf(pitch - look.y * PAD_SENS * 0.6 * delta, PITCH_MIN, PITCH_MAX)
 		_idle = 0.0
