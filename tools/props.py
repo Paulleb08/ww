@@ -127,52 +127,7 @@ def scooter():
 
 
 # --- Éléments de façade : modules de 1 m de large (x), saillie vers -y -------------------------------------------
-def garde_corps():
-    """Fonte ouvragée, module de 1 m × 0,95 m ; répété des milliers de fois : barreaux et anneaux à 4 pans."""
-    p = [box("h", (1.0, .05, .035), (0, 0, .95), M["fonte"]), box("b", (1.0, .025, .025), (0, 0, .09), M["fonte"]), box("m", (1.0, .02, .02), (0, 0, .80), M["fonte"])]
-    for i in range(8): p.append(box("v", (.014, .014, .86), (-.4375 + i * .125, 0, .51), M["fonte"]))
-    for i in range(4):
-        x = -.375 + i * .25
-        for r1, r2 in ((.055, .15), ): 
-            n = 8; v = []; f = []
-            for k in range(n):
-                a = math.tau * k / n
-                for q in (1, .72): v += [(x + r1 * q * math.cos(a), -.004, .44 + r2 * q * math.sin(a)), (x + r1 * q * math.cos(a), .004, .44 + r2 * q * math.sin(a))]
-            for k in range(n): a, b = k * 4, (k + 1) % n * 4; f += [[a, b, b + 2, a + 2], [a + 1, a + 3, b + 3, b + 1]]
-            p.append(mesh_object("o", v, f, [M["fonte"]], smooth=False))
-    return join(p, "garde_corps")
-
-
 CORNICHE = [(0, 0), (-.06, 0), (-.06, .05), (-.10, .07), (-.10, .12), (-.17, .20), (-.20, .22), (-.36, .24), (-.36, .34), (-.40, .36), (-.46, .44), (-.48, .46), (-.48, .52), (0, .56)]
-def corniche():
-    p = [extrude("c", CORNICHE, -.5, .5, M["pierre"])]
-    for i in range(3): p.append(box("mod", (.13, .17, .11), (-.333 + i * .333, -.26, .17), M["pierre"]))
-    return join(p, "corniche")
-def bandeau(): return extrude("bandeau", [(0, 0), (-.04, .01), (-.05, .05), (-.10, .08), (-.12, .10), (-.12, .15), (-.10, .17), (0, .19)], -.5, .5, M["pierre"])
-def balcon():
-    p = [extrude("d", [(0, 0), (-.60, 0), (-.62, .03), (-.66, .05), (-.66, .11), (-.64, .14), (0, .16)], -.5, .5, M["pierre"])]
-    p.append(extrude("k", [(0, -.42), (-.08, -.40), (-.13, -.28), (-.20, -.22), (-.42, -.14), (-.50, -.06), (-.50, 0), (0, 0)], -.09, .09, M["pierre"])); return join(p, "balcon")
-
-
-def encadrement():
-    """Chambranle mouluré autour d'une baie unitaire : x -0,5..0,5 ; z 0..1 ; étiré par instance, donc sections fines."""
-    w = .085; p = []
-    for s in (-1, 1): p += [box("m", (w, .07, 1.0), (s * (.5 + w / 2), -.035, .5), M["pierre"]), box("m2", (w * .4, .10, 1.0), (s * (.5 + w * .85), -.05, .5), M["pierre"])]
-    p += [extrude("l", [(0, 1.0), (-.08, 1.0), (-.08, 1.05), (-.13, 1.075), (-.17, 1.085), (-.17, 1.105), (0, 1.115)], -.62, .62, M["pierre"]), extrude("a", [(0, -.045), (-.12, -.04), (-.14, -.03), (-.14, -.008), (-.11, 0), (0, 0)], -.60, .60, M["pierre"])]
-    return join(p, "encadrement")
-
-
-def lucarne():
-    p = []
-    for s in (-1, 1): p.append(box("j", (.17, 1.3, 1.55), (s * .52, .62, .775), M["pierre"]))
-    p += [extrude("f", [(.02, 1.55), (-.10, 1.55), (-.14, 1.60), (-.14, 1.68), (1.35, 1.68), (1.35, 1.55)], -.70, .70, M["pierre"]), box("v", (.88, .04, 1.42), (0, .14, .80), M["vitre"]), box("ap", (1.25, .22, .09), (0, -.03, .045), M["pierre"])]
-    for a in ((.045, .06, 1.42, 0, .80), (.88, .06, .045, 0, 1.18)): p.append(box("ch", a[:3], (a[3], .115, a[4]), M["blanc"]))
-    for s in (-1, 1): p.append(box("ch", (.055, .06, 1.42), (s * .41, .115, .80), M["blanc"]))
-    n = 13; pts = [(.74 * math.cos(math.pi * i / (n - 1)), 1.68 + .36 * math.sin(math.pi * i / (n - 1))) for i in range(n)]
-    v = [(x, y, z) for y in (-.16, 1.7) for x, z in pts]; f = [[i, i + 1, n + i + 1, n + i] for i in range(n - 1)] + [list(range(n)), [n + i for i in range(n)][::-1]]
-    o = mesh_object("t", v, f, [M["zinc"]]); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); p.append(sharp(o, 40)); return join(p, "lucarne")
-
-
 def souche():
     p = [box("c", (.62, 1.5, 2.6), (0, 0, 1.3), M["terre"]), box("k", (.76, 1.64, .12), (0, 0, 2.55), M["pierre"]), box("k2", (.70, 1.58, .06), (0, 0, 2.42), M["pierre"])]
     for i in range(5): p.append(lathe("mi", [(.10, 0), (.078, .42), (.097, .45), (.097, .50), (.06, .48)], M["terre"], seg=6, pos=(0, -.58 + i * .29, 2.61)))
@@ -186,16 +141,6 @@ def antenne():
 
 
 def clim(): return join([box("c", (1.3, .7, 1.05), (0, 0, .58), M["blanc"], .03), box("p", (1.1, .5, .08), (0, 0, .04), M["noir"]), lathe("g", [(.36, .01), (.40, .02), (.40, -.03)], M["noir"], seg=20, pos=(0, 0, 1.105)), lathe("f", [(0, .004), (.36, .004)], M["noir"], seg=20, pos=(0, 0, 1.105))] + [box("l", (1.18, .012, .02), (0, -.352, .28 + i * .075), M["noir"]) for i in range(9)], "clim")
-
-
-def porte():
-    """Porte cochère à deux vantaux, imposte vitrée ; 1,9 m × 3,2 m."""
-    p = [box("f", (1.9, .08, 2.45), (0, .10, 1.225), M["peinture"]), box("i", (1.9, .04, .72), (0, .12, 2.84), M["vitre"]), box("t", (1.9, .14, .10), (0, .06, 2.48), M["peinture"]), box("n", (.05, .12, 2.45), (0, .05, 1.225), M["peinture"])]
-    for s in (-1, 1):
-        for z, h in ((.45, .62), (1.15, .55), (1.93, .82)): p += [box("p", (.66, .05, h), (s * .48, .055, z), M["peinture"]), box("p2", (.50, .05, h - .16), (s * .48, .035, z), M["peinture"])]
-        p.append(lathe("b", [(0, .05), (.035, .045), (.04, .02), (.018, 0)], M["jaune"], seg=10, axis="Y", pos=(s * .12, .03, 1.15))); p.append(box("mo", (.16, .16, 3.3), (s * 1.03, .0, 1.65), M["pierre"]))
-    for i in range(5): p.append(tube("fe", [(-.7 + i * .35, .09, 2.55), (-.7 + i * .35, .09, 3.18)], .012, M["fonte"], 5))
-    p.append(extrude("li", [(.08, 3.22), (-.08, 3.22), (-.16, 3.32), (-.16, 3.40), (.08, 3.44)], -1.2, 1.2, M["pierre"])); return join(p, "porte")
 
 
 def store():
@@ -345,15 +290,6 @@ def porte_pav():
     p.append(box("c", (1.15, .09, .09), (0, -.02, 2.33), M["blanc"], .01)); return join(p, "porte_pav")
 
 
-def volet():
-    """Paire de volets ouverts pour une baie de 1 × 1 (mise à l'échelle par le jeu)."""
-    p = []
-    for s in (-1, 1):
-        x = s * .77; p += [box("c", (.50, .035, 1.0), (x, -.02, .5), M["peinture"])] + [box("t", (.50, .025, .07), (x, -.045, z), M["peinture"]) for z in (.04, .50, .96)] + [box("m", (.05, .025, 1.0), (x + k * .225, -.045, .5), M["peinture"]) for k in (-1, 1)]
-        p += [box("l", (.40, .02, .05), (x, -.043, .13 + i * .105), M["peinture"], rot=(.5, 0, 0)) for i in range(8)]
-    return join(p, "volet")
-
-
 def texte(txt, size, mat, pos, depth=.012, rot=(math.pi / 2, 0, 0)):
     c = bpy.data.curves.new("txt", "FONT"); c.body = txt; c.size = size; c.extrude = depth; c.align_x = "CENTER"; c.align_y = "CENTER"; c.resolution_u = 2
     o = bpy.data.objects.new("txt", c); bpy.context.scene.collection.objects.link(o); active(o); bpy.ops.object.convert(target="MESH"); o = bpy.context.object
@@ -405,44 +341,13 @@ def voilier():
     return join([coque(9.5, 3.0, 1.05, M["blanc"]), box("r", (1.7, 3.6, .42), (0, .4, 1.25), M["blanc"], .15), box("v", (1.74, 2.2, .14), (0, .3, 1.28), M["vitre"], .02), tube("m", [(0, -.6, 1.0), (0, -.6, 12.5)], .06, M["acier"], 8), tube("bo", [(0, -.6, 2.1), (0, 3.2, 2.1)], .05, M["acier"], 8), tube("vl", [(0, -.5, 2.22), (0, 1.3, 2.28), (0, 3.1, 2.22)], [.10, .16, .08], material("voile", (.10, .14, .28), .9), 8), box("ba", (1.4, .04, .04), (0, -.6, 7.5), M["acier"])] + [tube("h", [(0, y, 1.1), (0, -.6, 12.4)], .008, M["acier"], 4) for y in (-4.5, 4.4)], "voilier")
 
 
-def elephant():
-    """Grand éléphant mécanique nantais : 12 m, bois et acier, pavillon sur le dos. Champ de distance puis maillage."""
-    from people import Part, mc, ell, cap, smin
-    B = lambda P: P * 1.0
-    def body(P):
-        x = np.abs(P[..., 0]); Q = np.stack([x, P[..., 1], P[..., 2]], -1)
-        d = ell(P, (0, .6, 5.6), (2.25, 3.6, 2.35)); d = smin(d, ell(P, (0, -3.3, 7.0), (1.5, 1.7, 1.75)), .8)
-        d = smin(d, ell(Q, (.62, -3.7, 7.9), (.9, 1.1, .85)), .4)
-        pts = [(0, -4.6, 6.4), (0, -5.5, 5.2), (0, -5.75, 3.6), (0, -5.5, 2.1), (0, -6.1, 1.3)]
-        for i in range(4): d = smin(d, cap(P, pts[i], pts[i + 1], .78 - i * .14, .64 - i * .13), .18)
-        d = d + .035 * np.sin(P[..., 2] * 9.0) * (P[..., 1] < -4.7)                               # anneaux de la trompe
-        for y, z in ((-1.6, 5.0), (3.0, 5.0)):
-            k = (1.35, y - .25, 2.7); d = smin(d, cap(Q, (1.25, y, z), k, 1.05, .78), .45); d = smin(d, cap(Q, k, (1.35, y, .5), .74, .72), .2); d = smin(d, cap(Q, (1.35, y, .45), (1.35, y, .1), .85, .92), .1)
-        lat = np.abs(np.mod(P[..., 1] * 2.2 + .3 * np.sin(P[..., 2]), 1.0) - .5)                   # lattes de bois
-        return np.maximum(d + .045 * np.clip(.12 - lat, 0, 1) / .12, .02 - P[..., 2])
-    o, _ = mc("corps", body, (-2.6, -6.9, -.1), (2.6, 4.6, 9.2), .11, M["bois"], 9000, None, bone="x", sm=1)
-    p = [o]; steel = M["acier"]
-    for s in (-1, 1):
-        n = 14; v = [(s * 1.35, -3.5, 7.2)]
-        for i in range(n): a = math.tau * i / n; v.append((s * (2.3 + .9 * math.cos(a) * .9 + .55 * abs(math.sin(a))), -2.9 + 1.5 * math.cos(a) * .4 + .9 * math.cos(a), 6.9 + 1.9 * math.sin(a) - .3))
-        e = mesh_object("oreille", v, [[0, 1 + i, 1 + (i + 1) % n] for i in range(n)], [M["cuir_brun"]]); modifier(e, "SOLIDIFY", thickness=.09); p.append(sharp(e, 60))
-        p.append(tube("d", [(s * .85, -4.5, 6.0), (s * 1.0, -5.5, 5.2), (s * .95, -6.4, 5.2), (s * .85, -7.0, 5.7)], [.20, .17, .12, .03], material("ivoire", (.70, .64, .50), .4), 10))
-        p.append(lathe("o", [(0, .10), (.14, .06), (.18, 0)], M["noir"], seg=12, axis="X", pos=(s * 1.38, -4.2, 7.35)))
-        for y, z in ((-1.6, 5.0), (3.0, 5.0), (-1.85, 2.7), (2.75, 2.7)): p.append(lathe("ro", [(0, -.12), (.55, -.12), (.62, 0), (.55, .12), (0, .12)], steel, seg=16, axis="X", pos=(s * (2.25 if z > 4 else 2.1), y, z)))
-        p.append(tube("ba", [(s * 1.9, -2.2, 8.35), (s * 1.9, 3.2, 8.35)], .05, steel, 6))
-        for i in range(5): p.append(box("po", (.12, .12, 2.3), (s * 1.55, -1.6 + i * 1.1, 9.0), M["bois"], .02))
-    p += [box("pl", (3.9, 5.6, .16), (0, .6, 7.85), M["bois"], .03), extrude("to", [(-2.6, 10.1), (-2.6, 10.25), (.6, 11.5), (3.8, 10.25), (3.8, 10.1)], -2.0, 2.0, M["toile"]), box("fa", (.10, 5.0, .10), (0, .6, 11.5), M["jaune"], .02), box("ch", (5.0, 6.5, .5), (0, .8, 1.25), steel, .06)]
-    for x in (-1.9, 1.9):
-        for y in (-1.6, 3.2): p.append(lathe("r", [(0, -.25), (.62, -.25), (.66, -.2), (.66, .2), (.62, .25), (0, .25)], M["noir"], seg=18, axis="X", pos=(x * .35, y, .66)))
-    return join(p, "elephant")
-
 
 if __name__ == "__main__":
     shot = sys.argv[1] if len(sys.argv) > 1 else ""
     reset(); mats(); M["toile"] = material("toile", (.32, .05, .05), .9); M["feuilles_coeur"] = material("feuilles_coeur", (.03, .05, .015), .95); M["cuir_brun"] = material("cuir_brun", (.16, .08, .04), .7); obs = []
     fe = feu(); lens = [o for o in fe if o.data.materials[0].name in ("feuvert", "orange", "rouge")]; body = join([o for o in fe if o not in lens], "feu")
     for o, n in zip(sorted(lens, key=lambda o: ("feuvert", "orange", "rouge").index(o.data.materials[0].name)), ("feu_0", "feu_1", "feu_2")): o.name = o.data.name = n; obs.append(o)
-    obs = [lampadaire(), body] + obs + [banc(), poubelle(), potelet(), boite(), horodateur(), armoire(), abribus(), morris(), terrasse(), scooter(), garde_corps(), corniche(), bandeau(), balcon(), encadrement(), lucarne(), souche(), antenne(), clim(), porte(), store(), loggia_dalle(), loggia_garde(), parabole(), linge(), hall(), jeu(), but(), grille(), conteneur(), haie(), boite_pav(), garage(), porte_pav(), volet(), metro(), kiosque(), pointu(), voilier(), elephant()]
+    obs = [lampadaire(), body] + obs + [banc(), poubelle(), potelet(), boite(), horodateur(), armoire(), abribus(), morris(), terrasse(), scooter(), souche(), antenne(), clim(), store(), loggia_dalle(), loggia_garde(), parabole(), linge(), hall(), jeu(), but(), grille(), conteneur(), haie(), boite_pav(), garage(), porte_pav(), metro(), kiosque(), pointu(), voilier()]
     for n, s in (("arbre_a", 3), ("arbre_b", 8)): 
         obs += arbre(n, s, 1500, 10); far = arbre(n + "_loin", s, 170, 4); modifier(far[0], "DECIMATE", ratio=.30); obs += far
     for o in obs:
@@ -456,7 +361,7 @@ if __name__ == "__main__":
             if o.name == "feu":
                 for q in obs:
                     if q.name.startswith("feu_"): q.location = o.location
-            if o.name in ("bandeau", "corniche", "balcon", "store"): o.location.z = 1.2
+            if o.name == "store": o.location.z = 1.2
             if x > 22: x = 0; row += 5.5
         for o in obs:
             if o.name.startswith("arbre_a"): o.location = (-3, 26, 0)

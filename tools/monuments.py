@@ -1,9 +1,10 @@
 """Monuments modélisés aux dimensions réelles : murs percés, ogives, rosaces, colonnes, dômes, statues.
-    python tools/monuments.py assets/monuments [nom ...]      (paquets : numpy, shapely, mapbox_earcut)
+    python tools/monuments.py assets/monuments [nom ...]      (paquets : numpy, scipy, shapely, mapbox_earcut)
 Repère Godot : Y en haut, façade vers +Z (les églises gothiques sont tournées façade vers -X). Matières : nom ou nom#couleur, voir Assets.mat.
 Le nœud « solide » porte les volumes de collision."""
 import concurrent.futures as cf, contextlib, json, math, pathlib, struct, sys
 import mapbox_earcut, numpy as np
+from scipy import ndimage
 from shapely import affinity
 from shapely.geometry import LineString as LineSeg, Point, Polygon, box as rect
 from shapely.ops import unary_union
@@ -52,7 +53,10 @@ class Model:
         if solid: self.quads("solide", q)
 
     def extrude(self, mat, poly, z0, z1, back=False):
-        """Polygone du plan XY (trous permis) tiré de z0 à z1, face avant en z1."""
+        """Polygone du plan XY (trous permis) tiré de z0 à z1, face avant en z1. Une baie vitrée reçoit sa croisée, une baie de clocher ses abat-sons."""
+        if mat in ("vitre", "noir") and not back:
+            for g in getattr(poly, "geoms", [poly]):
+                if g.geom_type == "Polygon" and not g.is_empty: self.croisee(mat, g, z1)
         for g in getattr(poly, "geoms", [poly]):
             if g.is_empty or g.geom_type != "Polygon" or g.area < 1e-4: continue
             rings = [np.array(r.coords)[:-1] for r in (g.exterior, *g.interiors)]; v = np.concatenate(rings); t = mapbox_earcut.triangulate_float64(v, np.cumsum([len(r) for r in rings]).astype(np.uint32)).reshape(-1, 3)
@@ -64,6 +68,15 @@ class Model:
                 if (area < 0) == (k == 0): r = r[::-1] # extérieur direct, trous indirects
                 s = np.roll(r, -1, 0); L = lambda p, z: np.concatenate([p, np.full((len(p), 1), z)], 1)
                 self.quads(mat, np.stack([L(r, z0), L(s, z0), L(s, z1), L(r, z1)], 1))
+
+    def croisee(self, mat, g, z):
+        x0, y0, x1, y1 = g.bounds; w, h = x1 - x0, y1 - y0; t = .04 + .012 * w
+        if not .8 <= w <= 7 or h < 1.2 or g.area < .5 * w * h: return
+        if mat == "noir":
+            if y0 > 6 and w < 3.2: [self.extrude("plomb#4a4d50", rect(x0, y, x1, y + .2).intersection(g), z, z + .1) for y in np.arange(y0 + .1, y1, .42)]
+            return
+        n = max(1, round(w / 1.1)); k = max(1, round(h / max(.7, w * .45))); bars = [rect(x0 + w * i / n - t * (.9 if i * 2 == n else .5), y0, x0 + w * i / n + t * (.9 if i * 2 == n else .5), y1) for i in range(1, n)] + [rect(x0, y0 + h * i / k - t * .45, x1, y0 + h * i / k + t * .45) for i in range(1, k)]
+        self.extrude("croisee", unary_union([g.difference(g.buffer(-t * 1.6, join_style=2))] + [b.intersection(g) for b in bars]).simplify(.004), z, z + .05)
 
     def lathe(self, mat, prof, seg=24, a0=0., a1=TAU, fold=None, smooth=True, squash=1.):
         """Révolution de [(rayon, hauteur)] ; fold(angle, hauteur relative) module le rayon (plis, cannelures)."""
@@ -128,6 +141,7 @@ class Model:
                 with self.at(u * w * .36, h * .13, d / 2 - .3): self.statue(h * .78 * (1 - abs(u)) + h * .1, mat)
 
     def carved(self, name, mat, level="fin"):
+        mat = mat.replace("pierre", "sculpture") # même pierre, sans joints
         k = f"{name}_{level}"
         if k not in CARVED:
             v, f = STATUES[k + "_v"].astype(float), STATUES[k + "_f"]; t = v[f]; fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); n = np.zeros_like(v)
@@ -252,7 +266,15 @@ class Model:
                 v = np.concatenate([a for a, _ in l]).reshape(-1, 3).astype(np.float32); n = np.concatenate([b for _, b in l]).reshape(-1, 3).astype(np.float32)
                 key, idx, inv = np.unique(np.round(np.concatenate([v * 1000, n * 100], 1)).astype(np.int32), axis=0, return_index=True, return_inverse=True); prims.append((mat, v[idx], n[idx], inv.reshape(-1)))
             if prims: out.mesh(name, prims)
-        out.save(path); return sum(len(a) for l in self.parts.values() for a, _ in l)
+        out.save(path); shelter(np.concatenate([a for l in self.parts.values() for a, _ in l]), pathlib.Path(path).with_suffix(".ao")); return sum(len(a) for l in self.parts.values() for a, _ in l)
+
+
+def shelter(tri, path):
+    """Volume grossier de l'encombrement autour du monument : surface.gdshader y lit les creux (suie, ombre) et les arêtes lavées par la pluie."""
+    lo, hi = tri.reshape(-1, 3).min(0), tri.reshape(-1, 3).max(0); step = max((hi - lo).max() / 150, .3); lo = lo - 3 * step; n = np.ceil((hi - lo) / step).astype(int) + 4
+    area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) / 2; k = np.ceil(area / (step * .45) ** 2).astype(int).clip(1, 200000); g = np.random.default_rng(1); a, b = g.random((2, k.sum())); f = a + b > 1; a[f], b[f] = 1 - a[f], 1 - b[f]
+    t = np.repeat(tri, k, 0); p = t[:, 0] + (t[:, 1] - t[:, 0]) * a[:, None] + (t[:, 2] - t[:, 0]) * b[:, None]; v = np.zeros(n, np.float32); v[tuple(((p - lo) / step).astype(int).T)] = 1
+    v = ndimage.gaussian_filter(v, 1.25, mode="constant"); path.write_bytes(np.array([*lo, step], np.float32).tobytes() + n.astype(np.int32).tobytes() + (v.transpose(2, 1, 0) * 510).clip(0, 255).astype(np.uint8).tobytes())
 
 
 class Glb:
@@ -265,8 +287,9 @@ class Glb:
 
     def mesh(self, name, prims):
         p = []
-        for mat, v, n, i in prims:
+        for mat, v, n, i, *uv in prims:
             p.append({"attributes": {"POSITION": self.put(v, "VEC3", 5126, True), "NORMAL": self.put(n, "VEC3", 5126)}, "indices": self.put(i.astype(np.uint32), "SCALAR", 5125)})
+            if uv: p[-1]["attributes"]["TEXCOORD_0"] = self.put(uv[0], "VEC2", 5126)
             if mat != "solide": self.mats.append({"name": mat}); p[-1]["material"] = len(self.mats) - 1
         self.meshes.append({"name": name, "primitives": p})
 
@@ -1481,7 +1504,7 @@ def chateau_ducs():
     def tower(p, r, h, cone=0):
         x, z = J(p)
         with m.at(x, 0, z):
-            m.lathe(g, [(r * 1.22, -4), (r * 1.04, 1.5), (r, 3), (r, h - 1.8)], 40); m.lathe("solide", [(r * 1.1, -4), (r, 3), (r, h)], 14, smooth=False); n = round(TAU * r / 1.5); m.lathe(g, [(r + .75, h), (r + .75, h + .9), (r, h + .9), (0, h + .9)], 40)
+            m.lathe(g, [(r * 1.22, -4), (r * 1.04, 1.5), (r, 3), (r, h)], 40); m.lathe("solide", [(r * 1.1, -4), (r, 3), (r, h)], 14, smooth=False); n = round(TAU * r / 1.5); m.lathe(g, [(r, h), (r + .75, h), (r + .75, h + .9), (r, h + .9), (0, h + .9)], 40)
             for k in range(n):
                 with m.at(yaw=k * 360 / n): m.box(g, (0, h - 1.7, r + .2), (.45, 1.8, 1.1)); m.box(t, (0, h - .1, r + .76), (1.2, .22, .12)); m.box(g, (0, h + .9, r + .45), (.85, 1.1, .55))
             for k in range(7):

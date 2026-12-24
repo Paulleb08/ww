@@ -28,7 +28,7 @@ void fragment() {
 	vec3 col = mix(fresh, texture(road_c, vec3(u1, 1.0)).rgb, old) * 2.0;
 	n = mix(n, texture(road_n, vec3(u1, 1.0)), old);
 	col *= vec3(0.118, 0.117, 0.115) * (0.72 + 0.4 * noise(p * 0.05) + 0.2 * noise(p * 0.7));
-	float rough = n.a;
+	float rough = max(n.a, 0.72);
 	vec2 bump = (n.rg * 2.0 - 1.0) * 0.8;
 	vec2 cell = floor(p / 27.0);
 	float pick = hash(cell + 3.0);
@@ -59,7 +59,7 @@ void fragment() {
 	float puddle = wetness * smoothstep(0.6, 0.72, noise(p * 0.12) * 0.7 + noise(p * 0.5) * 0.3 + wetness * 0.12);
 	ALBEDO = col * (1.0 - 0.5 * wetness);
 	ROUGHNESS = mix(mix(rough, 0.30, wetness), 0.02, puddle);
-	SPECULAR = mix(0.3, 0.5, puddle);
+	SPECULAR = mix(0.15, 0.5, max(wetness, puddle));
 	AO = n.b;
 	AO_LIGHT_AFFECT = 0.4;
 	vec2 ripple = vec2(noise(p * 3.0 + TIME * 2.0), noise(p * 3.0 - TIME * 1.7)) - 0.5;

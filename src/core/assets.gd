@@ -28,16 +28,38 @@ static func mesh(file: String, node: String) -> Mesh:
 	if not _meshes.has(file):
 		var root := (load("res://assets/%s.glb" % file) as PackedScene).instantiate()
 		var found := {}
+		var hollows := _shelter("res://assets/%s.ao" % file)
 		for n: Node in root.find_children("*", "MeshInstance3D", true, false):
 			var m := (n as MeshInstance3D).mesh
 			for s: int in m.get_surface_count():
 				var src := m.surface_get_material(s)
 				if src != null and mat(src.resource_name) != null:
-					m.surface_set_material(s, mat(src.resource_name))
+					var own := mat(src.resource_name)
+					if not hollows.is_empty() and own is ShaderMaterial and (own as ShaderMaterial).shader.resource_path == SURFACE:
+						own = own.duplicate()
+						for key: String in hollows:
+							(own as ShaderMaterial).set_shader_parameter(key, hollows[key])
+					m.surface_set_material(s, own)
 			found[String(n.name)] = m
 		root.free()
 		_meshes[file] = found
 	return _meshes[file][node]
+
+
+## Creux d'un monument (volume écrit par tools/monuments.py), en paramètres de surface.gdshader.
+static func _shelter(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var f := FileAccess.open(path, FileAccess.READ)
+	var from := Vector3(f.get_float(), f.get_float(), f.get_float())
+	var step := f.get_float()
+	var n := Vector3i(f.get_32(), f.get_32(), f.get_32())
+	var slices: Array[Image] = []
+	for z: int in n.z:
+		slices.append(Image.create_from_data(n.x, n.y, false, Image.FORMAT_R8, f.get_buffer(n.x * n.y)))
+	var volume := ImageTexture3D.new()
+	volume.create(Image.FORMAT_R8, n.x, n.y, n.z, false, slices)
+	return {"shelter": volume, "shelter_from": from, "shelter_size": Vector3(n) * step, "shelter_step": step}
 
 
 ## Matériau de jeu pour un nom de matériau de modèle ; null = garder celui du fichier.
@@ -94,7 +116,9 @@ static func _make(full: String) -> Material:
 		"jaune": return ProcMesh.material(Color(0.78, 0.55, 0.05), 0.5)
 		"vert": return ProcMesh.material(Color(0.03, 0.12, 0.075), 0.45)
 		"blanc": return ProcMesh.material(Color(0.72, 0.71, 0.68), 0.5)
-		"pierre": return _stone("pierre", 4.0, own if "#" in full else Color(0.75, 0.71, 0.63), {"local_jitter": 1.0} if own == Color.WHITE else {"flood": 1.0})
+		"pierre": return _stone("pierre", 4.0, own if "#" in full else Color(0.75, 0.71, 0.63), {"local_jitter": 1.0} if own == Color.WHITE else {"flood": 1.0, "block": Vector2(1.3, 0.55)})
+		"sculpture": return _stone("pierre", 4.0, own if "#" in full else Color(0.75, 0.71, 0.63), {"flood": 1.0})
+		"croisee": return ProcMesh.material(Color(0.50, 0.47, 0.42), 0.5)
 		"terre": return _stone("brique", 3.0, Color(0.6, 0.42, 0.34))
 		"zinc": return surface("zinc", 3.0)
 		"ecorce": return _bark()
@@ -123,7 +147,7 @@ static func _make(full: String) -> Material:
 		"vitrail": return ProcMesh.shader_material("res://src/world/shaders/vitrail.gdshader")
 		"eau": return ProcMesh.shader_material(CityGenerator.WATER, {"wave": 0.4})
 		"ecume": return ProcMesh.material(Color(0.8, 0.86, 0.88), 0.25)
-		"granit_mur": return _stone("pierre", 3.4, own, {"flood": 1.0})
+		"granit_mur": return _stone("pierre", 3.4, own, {"flood": 1.0, "block": Vector2(1.3, 0.55)})
 		"enduit": return _stone("enduit", 5.0, own)
 		"bardage": return ProcMesh.material(own, 0.55, 0.2)
 		"crepi": return _stone("crepi", 2.5, own, {"flood": 0.7})

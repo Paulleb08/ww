@@ -15,24 +15,35 @@ const MAX_TASKS: int = 3
 const SHADOWS := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 const NO_SHADOW := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 const SHADOW_ONLY := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-const FACADE := "res://src/world/shaders/facade.gdshader"
 const WATER := "res://src/world/shaders/water.gdshader"
 const LAMP := "res://src/world/shaders/lamp.gdshader"
 const FOLIAGE := "res://src/world/shaders/foliage.gdshader"
 const PROPS := "props/props"
+const KIT := "props/facades"
 
-## Mêmes noms, même ordre et mêmes cotes que tools/cities.py et murs.gdshader.
+## Mêmes noms, même ordre que tools/cities.py ; mêmes cotes que facade_commun.gdshaderinc. w, h : baie ; sill, sill0 : appui en étage, au rez-de-chaussée.
 const STYLES: Array[Dictionary] = [
-	{"id": "haussmann", "ground": 4.4, "floor": 3.1, "bay": 2.7, "w": 0.42, "h": 0.70},
-	{"id": "faubourg", "ground": 3.8, "floor": 2.9, "bay": 2.4, "w": 0.45, "h": 0.58},
-	{"id": "ancien", "ground": 3.8, "floor": 3.0, "bay": 2.3, "w": 0.45, "h": 0.60},
-	{"id": "hall", "ground": 5.5, "floor": 5.0, "bay": 7.0, "w": 0.7, "h": 0.22},
-	{"id": "cite", "ground": 0.4, "floor": 2.8, "bay": 3.0, "w": 0.5, "h": 0.5},
-	{"id": "recent", "ground": 3.4, "floor": 2.8, "bay": 3.0, "w": 0.55, "h": 0.5},
-	{"id": "pavillon", "ground": 0.25, "floor": 2.7, "bay": 2.9, "w": 0.42, "h": 0.45},
-	{"id": "bureaux", "ground": 5.0, "floor": 3.5, "bay": 1.8, "w": 0.8, "h": 0.72},
-	{"id": "monument", "ground": 6.0, "floor": 7.0, "bay": 6.0, "w": 0.26, "h": 0.62},
+	{"id": "haussmann", "ground": 4.4, "floor": 3.1, "bay": 2.7, "w": 1.15, "h": 2.25, "sill": 0.30, "sill0": 1.15, "door": 1.9},
+	{"id": "faubourg", "ground": 3.8, "floor": 2.9, "bay": 2.4, "w": 1.05, "h": 1.75, "sill": 0.75, "sill0": 1.2, "door": 1.3},
+	{"id": "ancien", "ground": 3.8, "floor": 3.0, "bay": 2.3, "w": 1.10, "h": 2.05, "sill": 0.45, "sill0": 1.0, "door": 1.3},
+	{"id": "hall", "ground": 5.5, "floor": 5.0, "bay": 7.0},
+	{"id": "cite", "ground": 0.4, "floor": 2.8, "bay": 3.0, "w": 1.6, "h": 1.35, "sill": 0.95, "sill0": 0.0},
+	{"id": "recent", "ground": 3.4, "floor": 2.8, "bay": 3.0, "w": 1.4, "h": 2.1, "sill": 0.15, "sill0": 0.9},
+	{"id": "pavillon", "ground": 0.25, "floor": 2.7, "bay": 2.9, "w": 1.2, "h": 1.25, "sill": 0.9, "sill0": 0.0},
+	{"id": "bureaux", "ground": 5.0, "floor": 3.5, "bay": 1.8},
+	{"id": "monument", "ground": 6.0, "floor": 7.0, "bay": 6.0, "w": 1.5, "h": 4.2, "sill": 1.6, "sill0": 1.2},
 ]
+const SHOP_TOP: float = 0.95
+## Façades anciennes de chaque région (pièces de tools/facades.py) : `noble` pour le premier étage, `window` au-dessus,
+## `shutters` = part des immeubles à persiennes.
+const REGIONS: Dictionary = {
+	"nantes": {"window": "fen_a1", "noble": "fen_a2", "cornice": "corniche_s", "dormer": "lucarne_pierre", "shutters": 0.15, "quoins": true},
+	"paris": {"window": "fen_a3", "noble": "fen_a3", "cornice": "corniche_s", "dormer": "lucarne_zinc", "shutters": 0.55, "quoins": false},
+	"bordeaux": {"window": "fen_a1", "noble": "fen_a2", "cornice": "corniche_s", "dormer": "", "shutters": 0.3, "quoins": true},
+	"marseille": {"window": "fen_a5", "noble": "fen_a5", "cornice": "genoise", "dormer": "", "shutters": 0.95, "quoins": false},
+	"lyon": {"window": "fen_a4", "noble": "fen_a4", "cornice": "avant_toit", "dormer": "", "shutters": 0.1, "quoins": true},
+}
+const REGION_OF: Dictionary = {"nantes_nord": "nantes", "saint_denis": "paris", "merignac": "bordeaux", "marseille_nord": "marseille", "lyon_est": "lyon"}
 ## Couches de assets/textures/sols_*.png (tools/photos.py) ; 12 = zinc, dessiné par sols.gdshader.
 enum Layer { TROTTOIR, GRANIT, PAVES, HERBE, TERRE, MOELLONS, BALLAST, PARKING, ARDOISE, TUILE, GRAVIER, DALLES, ZINC }
 const GROUNDS: Dictionary = {
@@ -43,8 +54,7 @@ const GROUNDS: Dictionary = {
 }
 const ROOFS: Dictionary = {"zinc": [Layer.ZINC, Color(0.56, 0.59, 0.63)], "ardoise": [Layer.ARDOISE, Color(0.35, 0.37, 0.41)], "tuile": [Layer.TUILE, Color(0.54, 0.37, 0.29)],
 	"gravier": [Layer.GRAVIER, Color(0.52, 0.51, 0.48)]}
-const SHUTTERS: Array[Color] = [Color(0.72, 0.72, 0.70), Color(0.45, 0.48, 0.48), Color(0.2, 0.3, 0.32), Color(0.3, 0.42, 0.36), Color(0.33, 0.2, 0.13), Color(0.2, 0.32, 0.45)]
-const ACCENTS: Array[Color] = [Color(0.62, 0.3, 0.16), Color(0.16, 0.34, 0.46), Color(0.72, 0.55, 0.2), Color(0.3, 0.42, 0.28), Color(0.55, 0.52, 0.48), Color(0.45, 0.14, 0.13)]
+const ACCENTS: Array[Color] = [Color(0.55, 0.34, 0.25), Color(0.30, 0.38, 0.44), Color(0.62, 0.54, 0.36), Color(0.36, 0.42, 0.34), Color(0.55, 0.52, 0.48), Color(0.42, 0.24, 0.22)]
 const AWNINGS: Array[Color] = [Color(0.34, 0.04, 0.04), Color(0.05, 0.16, 0.1), Color(0.05, 0.07, 0.18)]
 ## Boîte de collision du mobilier : dimensions et hauteur du centre.
 const SOLID: Dictionary = {"arbre": [Vector3(0.45, 4.0, 0.45), 2.0], "abribus": [Vector3(4.0, 2.4, 0.2), 1.2], "armoire": [Vector3(1.16, 1.3, 0.44), 0.65], "boite_lettres": [Vector3(0.46, 1.4, 0.34), 0.7],
@@ -753,6 +763,8 @@ func _furniture(out: _Out, body: StaticBody3D, kind: String, list: PackedFloat32
 				out.put("but", xf)
 			"souche":
 				out.put("souche", Transform3D(turn.scaled(Vector3(1.0, 0.62, 1.0)), p))
+			"souche_mur": # enduit clair
+				out.put(kind, xf, Color(90 + 86 * 256 + 78 * 65536, 2 * 16 + 1, out.rng.randf(), 0.0))
 			"scooter":
 				out.put(kind, Transform3D(turn * Basis(Vector3.UP, PI * 0.5), p))
 			"horodateur", "armoire", "boite_lettres", "poubelle":
@@ -786,8 +798,7 @@ func _parked_car(out: _Out, body: StaticBody3D, xf: Transform3D) -> void:
 	ProcMesh.add_shape(body, ProcMesh.box_shape(box), xf.translated_local(Vector3(0.0, 0.25 + box.y * 0.5, 0.0)))
 
 
-## Côté rue, en vrais modèles : corniche, bandeau, balcons, encadrements, volets, portes, stores, loggias.
-## Mêmes travées que murs.gdshader.
+## Façades en vrais modèles : fenêtres posées dans les trous de murs.gdshader (mêmes travées), portes, devantures, corniches, balcons.
 func _details(out: _Out, w: PackedFloat32Array, o: int) -> void:
 	var a := Vector2(w[o], w[o + 1])
 	var b := Vector2(w[o + 2], w[o + 3])
@@ -798,94 +809,211 @@ func _details(out: _Out, w: PackedFloat32Array, o: int) -> void:
 	var st: Dictionary = STYLES[style]
 	var id: String = st["id"]
 	var old := style <= 2
-	if width < 2.0 or not (old and on_street or id in ["cite", "pavillon"] or (id == "recent" and on_street)):
+	if width < 1.0 or id == "hall" or ((old or id == "recent") and not on_street):
 		return
-	var height := w[o + 5] - SIDEWALK_H
+	var f := _Face.new()
+	f.out = out
+	f.look = Color(w[o + 8], w[o + 6], w[o + 9], 0.0)
+	f.width = width
+	f.height = w[o + 5] - SIDEWALK_H
 	var normal := Vector3(b.y - a.y, 0.0, a.x - b.x) / width
-	var base := Transform3D(Basis(Vector3.UP, atan2(normal.x, normal.z)), Vector3((a.x + b.x) * 0.5, SIDEWALK_H, (a.y + b.y) * 0.5)) # +z sort de la façade
-	var gh: float = st["ground"]
-	var fh: float = st["floor"]
-	var bays := maxi(int(width / float(st["bay"])), 1)
-	var bw := width / bays
-	var win := Vector2(bw * float(st["w"]), fh * float(st["h"]))
-	var floors := int((height - gh) / fh)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(w[o + 9] * 1000.0) # tous les pans d'un même immeuble se ressemblent
-	var pick := rng.randf()
-	if old:
-		_old_street(out, base, width, height, gh, fh, bays, bw, win, floors, id == "haussmann", flags & 2 != 0, pick)
+	f.base = Transform3D(Basis(Vector3.UP, atan2(normal.x, normal.z)), Vector3((a.x + b.x) * 0.5, SIDEWALK_H, (a.y + b.y) * 0.5)) # +z sort de la façade
+	f.gh = st["ground"]
+	f.fh = st["floor"]
+	f.bays = maxi(int(width / float(st["bay"])), 1)
+	f.bw = width / f.bays
+	f.floors = int((f.height - f.gh) / f.fh)
+	f.pick = fposmod(w[o + 9] * 7.31, 1.0) # tous les pans d'un même immeuble se ressemblent
+	if id == "bureaux":
+		for bay: int in f.bays:
+			for level: int in mini(f.floors, 12): # au-delà, trop haut pour être distingué
+				f.put("meneau", bay * f.bw - width * 0.5, f.gh + level * f.fh)
+		f.line("acrotere", f.height)
 		return
-	if id == "pavillon":
-		var shutter := "volet_%d" % (int(pick * 97.0) % SHUTTERS.size())
-		var door := on_street and width > 5.0
-		for bay: int in bays:
-			var x := (bay + 0.5) * bw - width * 0.5
-			if door and bay == bays / 2:
-				out.put("porte_pav", base * Transform3D(Basis.from_scale(Vector3(1.2, 1.0, 1.0)), Vector3(x, 0.05, 0.0)))
+	if f.bw < float(st["w"]) + 0.35: # pan trop étroit pour une fenêtre
+		if old:
+			f.line(REGIONS[REGION_OF.get(String(profile["id"]), String(profile["id"]))]["cornice"] if id != "haussmann" else "corniche_h", f.height)
+		return
+	f.sill = st["sill"]
+	match id:
+		"pavillon":
+			_house(f, on_street)
+		"monument":
+			for bay: int in f.bays:
+				for level: int in range(-1, f.floors):
+					f.window("fen_m", bay, level, st["sill0"])
+			f.line("corniche_s", f.height)
+		"cite", "recent":
+			_modern(f, id == "cite", on_street, flags & 2 != 0)
+		_:
+			_old_street(f, st, flags & 2 != 0)
+
+
+## Pan de mur en cours d'habillage. look : couleur, style et matière, graine de l'immeuble, comme dans piece.gdshader.
+class _Face extends RefCounted:
+	var out: _Out
+	var base: Transform3D
+	var look: Color
+	var width: float
+	var height: float
+	var gh: float
+	var fh: float
+	var bays: int
+	var bw: float
+	var floors: int
+	var pick: float
+	var sill: float
+
+	func put(key: String, x: float, y: float, z: float = 0.0, scale: Vector3 = Vector3.ONE, cell: float = 0.0) -> void:
+		out.put(key, base * Transform3D(Basis.from_scale(scale), Vector3(x, y, z)), Color(look.r, look.g, look.b, cell))
+
+	func x_of(bay: int) -> float:
+		return (bay + 0.5) * bw - width * 0.5
+
+	func foot(level: int, sill0: float) -> float:
+		return sill0 if level < 0 else gh + level * fh + sill
+
+	## level = -1 : rez-de-chaussée.
+	func window(key: String, bay: int, level: int, sill0: float = 0.0) -> void:
+		put(key, x_of(bay), foot(level, sill0), 0.0, Vector3.ONE, bay + (level + 1) * 1024.0)
+
+	## Pièce d'un mètre répétée sur toute la longueur, de from à width.
+	func line(key: String, y: float, from: float = 0.0) -> void:
+		var n := maxi(roundi(width - from), 1)
+		var step := (width - from) / n
+		for k: int in n:
+			var ids: Array[String] = [key]
+			if key in ["corniche_h", "corniche_s", "genoise", "avant_toit"]:
+				ids.append_array(["corniche_loin", "corniche_ombre"])
+			elif key == "balcon_h":
+				ids.append_array(["balcon_loin", "balcon_ombre"])
+			for id: String in ids:
+				put(id, from + (k + 0.5) * step - width * 0.5, y, 0.0, Vector3(step, 1.0, 1.0))
+
+
+func _house(f: _Face, on_street: bool) -> void:
+	var shutters: String = "volet_bois" if f.pick < 0.5 else "pers_ouv_p"
+	for bay: int in f.bays:
+		if on_street and f.width > 5.0 and bay == f.bays / 2:
+			f.out.put("porte_pav", f.base * Transform3D(Basis.from_scale(Vector3(1.2, 1.0, 1.0)), Vector3(f.x_of(bay), 0.05, 0.03)))
+			if f.floors > 1:
+				f.window("fen_p", bay, 1)
+			continue
+		for level: int in f.floors:
+			f.window("fen_p", bay, level)
+			if f.pick < 0.8 and f.bw > 2.7:
+				f.window(shutters if f.out.rng.randf() > 0.12 else "pers_fer_p", bay, level)
+			if f.out.rng.randf() < 0.1:
+				f.window("jardiniere", bay, level)
+	f.line("rive", f.height)
+	f.put("descente", f.width * 0.5 - 0.15, 0.0, 0.0, Vector3(1.0, f.height / 3.0, 1.0))
+
+
+## Cités et immeubles récents : colonnes de balcons, volets roulants, paraboles et linge au hasard, halls en pied d'immeuble.
+func _modern(f: _Face, cite: bool, on_street: bool, shop: bool) -> void:
+	var pane := "fen_c" if cite else "fen_r"
+	var low := 0 if cite else -1
+	var entries: Array[int] = [] # travées occupées par un hall
+	if on_street and f.width > 12.0 and f.height >= 8.0 and not shop:
+		var halls := maxi(int(f.width / 24.0), 1)
+		for k: int in halls:
+			entries.append(int((k + 0.5) / halls * f.bays))
+			f.out.put("hall", f.base * Transform3D(Basis(), Vector3(f.x_of(entries[-1]), 0.0, 0.0)))
+	for bay: int in f.bays:
+		for level: int in range(low, f.floors):
+			if level == low and bay in entries:
 				continue
-			for f: int in floors:
-				out.put(shutter, base * Transform3D(Basis.from_scale(Vector3(win.x, win.y, 1.0)), Vector3(x, gh + (f + 0.45) * fh - win.y * 0.5, 0.0)))
+			if level < 0 and shop:
+				_shop_bay(f, bay, bay % 3 == 1)
+				continue
+			f.window(pane, bay, level, 0.9)
+			if cite and f.out.rng.randf() < 0.4: # volet roulant plus ou moins baissé
+				f.put("volet_roulant", f.x_of(bay), f.foot(level, 0.0) + 1.18, 0.0, Vector3(1.0, [0.3, 0.55, 1.17][f.out.rng.randi() % 3], 1.0))
+	if shop:
+		f.line("enseigne", f.gh - 0.95)
+	f.line("acrotere", f.height)
+	if f.width < 9.0 or f.height < 8.0:
 		return
-	# Cités et immeubles récents : colonnes de balcons, paraboles et linge au hasard, halls en pied d'immeuble.
-	if width < 9.0 or height < 8.0:
-		return
-	var accent := "loggia_garde_%d" % (int(pick * 97.0) % ACCENTS.size())
-	var skip := 1 + int(pick * 13.0) % 3
-	for bay: int in bays:
+	var accent := "loggia_garde_%d" % (int(f.pick * 97.0) % ACCENTS.size())
+	var skip := 1 + int(f.pick * 13.0) % 3
+	for bay: int in f.bays:
 		if bay % (skip + 1) == skip:
 			continue
-		for f: int in range(1, floors):
-			var xf := base * Transform3D(Basis(), Vector3((bay + 0.5) * bw - width * 0.5, gh + f * fh - 0.1, 0.0))
-			var wide := xf * Transform3D(Basis.from_scale(Vector3(bw / 3.0, 1.0, 1.0)), Vector3.ZERO)
-			out.put("loggia_dalle", wide)
-			out.put(accent, wide)
-			var roll := out.rng.randf()
-			if id == "cite" and roll < 0.13:
-				out.put("parabole", xf * Transform3D(Basis(Vector3.UP, out.rng.randf_range(-0.5, 0.5)), Vector3(0.8, 0.95, 1.25)))
-			elif id == "cite" and roll < 0.22:
-				out.put("linge", xf * Transform3D(Basis(), Vector3(0.0, 0.35, 1.36)))
-	if width > 12.0 and flags & 2 == 0:
-		for k: int in maxi(int(width / 24.0), 1):
-			out.put("hall", base * Transform3D(Basis(), Vector3((k + 0.5) / maxi(int(width / 24.0), 1) * width - width * 0.5, 0.0, 0.0)))
+		for level: int in range(1, f.floors):
+			var xf := f.base * Transform3D(Basis(), Vector3(f.x_of(bay), f.gh + level * f.fh - 0.1, 0.0))
+			var wide := xf * Transform3D(Basis.from_scale(Vector3(f.bw / 3.0, 1.0, 1.0)), Vector3.ZERO)
+			f.out.put("loggia_dalle", wide)
+			f.out.put(accent, wide)
+			var roll := f.out.rng.randf()
+			if cite and roll < 0.13:
+				f.out.put("parabole", xf * Transform3D(Basis(Vector3.UP, f.out.rng.randf_range(-0.5, 0.5)), Vector3(0.8, 0.95, 1.25)))
+			elif cite and roll < 0.22:
+				f.out.put("linge", xf * Transform3D(Basis(), Vector3(0.0, 0.35, 1.36)))
 
 
-func _old_street(out: _Out, base: Transform3D, width: float, height: float, gh: float, fh: float, bays: int, bw: float, win: Vector2, floors: int, haussmann: bool, shop: bool, pick: float) -> void:
-	var metres := maxi(roundi(width), 1)
-	var step := width / metres
-	for k: int in metres:
-		out.put("corniche", base * Transform3D(Basis.from_scale(Vector3(step, 1.0, 1.0)), Vector3((k + 0.5) * step - width * 0.5, height - 0.5, 0.0)))
-	out.put("bandeau", base * Transform3D(Basis.from_scale(Vector3(width, 1.0, 1.0)), Vector3(0.0, gh - 0.2, 0.0)))
-	var south: bool = profile.get("shutters", true)
-	var shutter := "volet_%d" % (int(pick * 97.0) % SHUTTERS.size()) if south and not haussmann and pick < 0.85 else ""
-	for f: int in floors:
-		var y := gh + f * fh
-		var gallery := haussmann and (f == 1 or f == floors - 1) and floors > 3
+func _shop_bay(f: _Face, bay: int, door: bool) -> void:
+	var kind := ("dev_a" if f.gh > 3.5 and f.pick < 0.7 else "dev_b") + ("_porte" if door else "")
+	f.put(kind, f.x_of(bay), 0.0, 0.0, Vector3(f.bw / 2.4, (f.gh - SHOP_TOP) / 2.85, 1.0), bay)
+
+
+func _old_street(f: _Face, st: Dictionary, shop: bool) -> void:
+	var haussmann: bool = st["id"] == "haussmann"
+	var region: Dictionary = REGIONS[REGION_OF.get(String(profile["id"]), String(profile["id"]))]
+	var brick := int(f.look.g) & 15 == 2
+	var size := "f" if st["id"] == "faubourg" else "a"
+	var shutters: bool = not haussmann and f.pick < float(region["shutters"]) and f.bw > float(st["w"]) * 1.9
+	var has_door := f.width > 4.0
+	if has_door:
+		f.put("porte_h" if haussmann else "porte_a", f.x_of(0), 0.0)
+	for bay: int in f.bays:
+		if bay == 0 and has_door:
+			continue
+		if shop:
+			_shop_bay(f, bay, bay % 3 == 1)
+			continue
+		f.window("fen_h4" if haussmann else ("fen_f1" if size == "f" else "fen_a3"), bay, -1, st["sill0"])
+		f.window("barreaux", bay, -1, st["sill0"])
+	if shop:
+		f.line("enseigne", f.gh - SHOP_TOP, f.bw if has_door else 0.0)
+		if f.width > 5.0 and f.out.rng.randf() < 0.45:
+			f.out.put("store_%d" % (int(f.pick * 97.0) % AWNINGS.size()), f.base * Transform3D(Basis.from_scale(Vector3(f.width - f.bw - 0.3, 1.0, 1.0)), Vector3(f.bw * 0.5, f.gh - 0.95, 0.02)))
+		if f.width > 9.0 and f.out.rng.randf() < 0.3: # terrasse de café contre la devanture
+			for k: int in int((f.width - f.bw - 2.0) / 2.1):
+				f.out.put("terrasse", f.base * Transform3D(Basis(Vector3.UP, f.out.rng.randf_range(-0.15, 0.15)), Vector3(f.bw - f.width * 0.5 + 1.4 + k * 2.1, 0.0, 0.55)))
+	else:
+		f.line("soubassement", 0.0, f.bw if has_door else 0.0)
+	for level: int in f.floors:
+		var gallery := haussmann and (level == 1 or level == f.floors - 1) and f.floors > 3 # balcons filants du deuxième et du dernier étage
 		if gallery:
-			for k: int in metres:
-				var wide := Basis.from_scale(Vector3(step, 1.0, 1.0))
-				var x := (k + 0.5) * step - width * 0.5
-				out.put("balcon", base * Transform3D(wide, Vector3(x, y, 0.0)))
-				out.put("garde_corps", base * Transform3D(wide, Vector3(x, y + 0.14, 0.60)))
-		for bay: int in bays:
-			var foot := Vector3((bay + 0.5) * bw - width * 0.5, y + 0.45 * fh - win.y * 0.5, 0.0)
-			var frame := base * Transform3D(Basis.from_scale(Vector3(win.x, win.y, 1.0)), foot)
-			out.put("encadrement", frame)
-			if shutter != "":
-				out.put(shutter, frame)
-			if not gallery:
-				out.put("garde_corps", base * Transform3D(Basis.from_scale(Vector3(win.x, 0.55, 1.0)), foot + Vector3(0.0, 0.05, 0.03)))
-	if width > 4.0:
-		out.put("porte", base * Transform3D(Basis.from_scale(Vector3(minf(bw * 0.86 / 2.1, 1.05), (gh - 0.95) / 3.44, 1.0)), Vector3(bw * 0.5 - width * 0.5, 0.0, 0.17)))
-	if shop and width > 5.0:
-		if out.rng.randf() < 0.45:
-			out.put("store_%d" % (int(pick * 97.0) % AWNINGS.size()), base * Transform3D(Basis.from_scale(Vector3(width - bw - 0.3, 1.0, 1.0)), Vector3(bw * 0.5, gh - 0.95, 0.02)))
-		if width > 9.0 and out.rng.randf() < 0.3: # terrasse de café contre la devanture
-			for k: int in int((width - bw - 2.0) / 2.1):
-				out.put("terrasse", base * Transform3D(Basis(Vector3.UP, out.rng.randf_range(-0.15, 0.15)), Vector3(bw - width * 0.5 + 1.4 + k * 2.1, 0.0, 0.55)))
-	if haussmann and profile["id"] == &"paris": # lucarnes du comble à la Mansart
-		var count := int(width / 2.9)
+			f.line("balcon_h", f.gh + level * f.fh + 0.02)
+			for bay: int in f.bays + 1:
+				f.put("console_h", clampf(bay * f.bw - f.width * 0.5, 0.2 - f.width * 0.5, f.width * 0.5 - 0.2), f.gh + level * f.fh)
+		var pane: String = region["noble"] if level == 0 and f.pick < 0.6 else region["window"]
+		if haussmann:
+			pane = "fen_h4" if gallery else (("fen_h3" if f.pick < 0.4 else "fen_h2") if level < 2 else "fen_h1")
+		elif size == "f":
+			pane = "fen_f2" if brick else "fen_f1"
+		for bay: int in f.bays:
+			f.window(pane, bay, level)
+			var roll := f.out.rng.randf()
+			if shutters:
+				f.window(("pers_fer_" if roll < 0.14 else ("pers_mi_" if roll < 0.3 else "pers_ouv_")) + size, bay, level)
+			if roll > 0.93:
+				f.window("jardiniere", bay, level)
+	f.line("bandeau_h", f.gh)
+	f.line("corniche_h" if haussmann else region["cornice"], f.height)
+	if region["quoins"] and not haussmann and f.width > 5.0:
+		for level: int in f.floors:
+			for side: float in [-1.0, 1.0]:
+				f.put("harpe", side * (f.width * 0.5 - 0.3), f.gh + level * f.fh + 0.15, 0.0, Vector3(-side, f.fh / 3.1, 1.0))
+	if f.pick > 0.35:
+		f.put("descente", f.width * 0.5 - 0.12, 0.0, 0.04, Vector3(1.0, (f.height - 0.4) / 3.0, 1.0))
+	if region["dormer"] != "" and (haussmann or region["dormer"] == "lucarne_pierre") and f.width > 4.5: # lucarnes du comble
+		var count := maxi(int(f.width / (2.9 if haussmann else 4.2)), 1)
 		for k: int in count:
-			out.put("lucarne", base * Transform3D(Basis(), Vector3(((k + 0.5) / count - 0.5) * width, height + 0.1, -0.35)))
+			var stone: bool = region["dormer"] == "lucarne_pierre"
+			for id: String in [region["dormer"], region["dormer"] + "_loin"]:
+				f.put(id, ((k + 0.5) / count - 0.5) * f.width, f.height + (0.12 if stone else 0.25), 0.0 if stone else -0.4, Vector3.ONE, k)
 
 
 # --- Matériaux et lots partagés ------------------------------------------------------------------
@@ -898,25 +1026,33 @@ static func prepare(signals: Array[Material]) -> void:
 	_wall_mat = ProcMesh.shader_material("res://src/world/shaders/murs.gdshader", {"walls_c": load(Assets.TEX + "murs_c.png"), "walls_n": load(Assets.TEX + "murs_n.png"), "signs": Assets.tex("enseignes_c")})
 	_ground_mat = ProcMesh.shader_material("res://src/world/shaders/sols.gdshader", {"ground_c": load(Assets.TEX + "sols_c.png"), "ground_n": load(Assets.TEX + "sols_n.png")})
 	_road_mat = road_material()
-	var stone := Assets.surface("pierre", 4.0, Color(1.22, 1.15, 1.02), {"local_jitter": 1.0})
-	for id: String in ["encadrement", "bandeau"]:
-		_lot(id, id, 95.0, NO_SHADOW, 0.0, stone)
-	for id: String in ["garde_corps", "porte", "terrasse", "porte_pav", "potelet", "horodateur", "boite_lettres"]:
+	var piece := ProcMesh.shader_material("res://src/world/shaders/piece.gdshader", {"walls_c": load(Assets.TEX + "murs_c.png"), "walls_n": load(Assets.TEX + "murs_n.png"), "signs": Assets.tex("enseignes_c")})
+	for id: String in ["fen_h1", "fen_h2", "fen_h3", "fen_h4", "fen_a1", "fen_a2", "fen_a3", "fen_a4", "fen_a5", "fen_f1", "fen_f2", "fen_c", "fen_r", "fen_p", "fen_m", "barreaux", "jardiniere", "volet_bois", "volet_roulant",
+			"pers_ouv_a", "pers_mi_a", "pers_fer_a", "pers_ouv_f", "pers_mi_f", "pers_fer_f", "pers_ouv_p", "pers_fer_p", "porte_h", "porte_a", "dev_a", "dev_a_porte", "dev_b", "dev_b_porte", "enseigne", "soubassement",
+			"bandeau_h", "console_h", "harpe", "descente", "meneau", "rive"]:
+		_add_lot(id, Assets.mesh(KIT, id), 60.0, NO_SHADOW, 0.0, piece, true)
+	for id: String in ["corniche_h", "corniche_s", "genoise", "avant_toit", "balcon_h"]: # détail puis silhouette, relayés cellule par cellule
+		_add_lot(id, Assets.mesh(KIT, id), 40.0, NO_SHADOW, 0.0, piece, true, 100.0)
+	for id: String in ["corniche", "balcon"]: # l'ombre portée se contente de la version simple
+		_add_lot(id + "_loin", Assets.mesh(KIT, id + "_loin"), 180.0, NO_SHADOW, 40.0, piece, true, 100.0)
+		_add_lot(id + "_ombre", Assets.mesh(KIT, id + "_loin"), 40.0, SHADOW_ONLY, 0.0, piece, true, 100.0)
+	for id: String in ["lucarne_zinc", "lucarne_pierre"]:
+		_add_lot(id, Assets.mesh(KIT, id), 50.0, NO_SHADOW, 0.0, piece, true, 100.0)
+		_add_lot(id + "_loin", Assets.mesh(KIT, id + "_loin"), 220.0, NO_SHADOW, 50.0, piece, true, 100.0)
+	for id: String in ["acrotere", "souche_mur"]:
+		_add_lot(id, Assets.mesh(KIT, id), 160.0, SHADOWS if id == "souche_mur" else NO_SHADOW, 0.0, piece, true)
+	for id: String in ["terrasse", "porte_pav", "potelet", "horodateur", "boite_lettres"]:
 		_lot(id, id, 95.0, NO_SHADOW)
-	for id: String in ["corniche", "balcon"]:
-		_lot(id, id, 200.0, SHADOWS, 0.0, stone)
 	for id: String in ["poubelle", "banc", "armoire", "scooter"]:
 		_lot(id, id, 95.0, SHADOWS)
-	for id: String in ["lampadaire", "abribus", "hall", "parabole", "linge", "lucarne", "morris"]:
+	for id: String in ["lampadaire", "abribus", "hall", "parabole", "linge", "morris"]:
 		_lot(id, id, 200.0, SHADOWS if id != "linge" else NO_SHADOW)
 	for id: String in ["feu", "but", "souche", "clim", "antenne", "kiosque", "metro"]:
-		_lot(id, id, 280.0, SHADOWS)
+		_lot(id, id, 280.0, NO_SHADOW if id in ["souche", "clim", "antenne"] else SHADOWS) # sur les toits, l'ombre ne se voit pas
 	_lot("haie", "haie", 95.0, SHADOWS)
 	_lot("loggia_dalle", "loggia_dalle", 280.0, SHADOWS, 0.0, Assets.surface("beton", 4.0, Color(1.02, 1.0, 0.96)))
 	for i: int in ACCENTS.size():
 		_lot("loggia_garde_%d" % i, "loggia_garde", 280.0, NO_SHADOW, 0.0, ProcMesh.material(ACCENTS[i], 0.75))
-	for i: int in SHUTTERS.size():
-		_lot("volet_%d" % i, "volet", 95.0, NO_SHADOW, 0.0, ProcMesh.material(SHUTTERS[i], 0.6))
 	for i: int in AWNINGS.size():
 		var cloth := ProcMesh.material(AWNINGS[i], 0.9)
 		cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -949,8 +1085,9 @@ static func _lot(key: String, prop: String, far: float, shadow: int, near: float
 
 
 ## far : distance d'affichage, mesurée au centre des cellules (d'où leur rayon ajouté).
-static func _add_lot(key: String, mesh: Mesh, far: float, shadow: int, near: float = 0.0, mat: Material = null, custom: bool = false) -> void:
-	var cell := 50.0 if far <= 100.0 or near > 0.0 else 100.0
+static func _add_lot(key: String, mesh: Mesh, far: float, shadow: int, near: float = 0.0, mat: Material = null, custom: bool = false, cell: float = 0.0) -> void:
+	if cell == 0.0:
+		cell = 50.0 if far <= 100.0 or near > 0.0 else 100.0
 	_lots[key] = {"mesh": mesh, "mat": mat, "near": near + cell * 0.7 if near > 0.0 else 0.0, "far": far + cell * 0.7, "shadow": shadow, "cell": cell, "custom": custom}
 
 
@@ -982,17 +1119,6 @@ static func _parked_mesh(kind: StringName, part: String) -> Mesh:
 			var off := src.duplicate() as ShaderMaterial
 			off.set_shader_parameter(&"always_off", true)
 			m.surface_set_material(s, off)
-	return m
-
-
-## Façade d'un monument (BoxMesh mise à l'échelle), matière `wall` teintée vers `color`.
-static func facade_material(params: Dictionary, wall: String, color: Color) -> ShaderMaterial:
-	var m := ProcMesh.shader_material(FACADE, params)
-	m.set_shader_parameter("wall_c", Assets.tex(wall + "_c"))
-	m.set_shader_parameter("wall_n", Assets.tex(wall + "_n"))
-	m.set_shader_parameter("signs", Assets.tex("enseignes_c"))
-	m.set_shader_parameter("metres", {"pierre": 4.0, "enduit": 5.0, "crepi": 2.5, "beton": 5.0, "brique": 3.0}[wall])
-	m.set_shader_parameter("stone", Color(0.55, 0.36, 0.28) / Assets.MEAN if wall == "brique" else color / Assets.MEAN)
 	return m
 
 

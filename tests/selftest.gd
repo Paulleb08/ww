@@ -273,11 +273,12 @@ func _physics_process(_delta: float) -> void:
 			_switcher.others[0].apply_damage(500.0, Vector3.ZERO)
 			_check(is_instance_valid(_switcher.others[0]) and _player.rig.camera.current and Engine.time_scale == 1.0, "personnages : héros au repos intouchable, caméra rendue")
 			var cigales := _world.cities[CityData.MARSEILLE_NORD]
-			var group := 0
+			var group := 0 # la circulation a pu déjà en installer un
 			for spot: Transform3D in cigales.hangouts:
-				if group == 0:
-					group = _traffic._spawn_group(cigales, spot, _player.global_position)
-			_check(group == Traffic.HANGOUT_PEDS, "cité : %d pieds d'immeuble, un groupe y discute" % cigales.hangouts.size())
+				if group < Traffic.HANGOUT_PEDS:
+					_traffic._spawn_group(cigales, spot, _player.global_position)
+					group = get_tree().get_nodes_in_group(&"pedestrians").filter(func(n: Node) -> bool: return (n as Node3D).global_position.distance_to(spot.origin) < 1.5).size()
+			_check(group >= Traffic.HANGOUT_PEDS, "cité : %d pieds d'immeuble, un groupe y discute" % cigales.hangouts.size())
 			_finish_until("Le Crayon") # mission commune avec changement imposé
 			_player.become(2)
 			_switcher.place(1, _missions.resolve(CityData.LYON, Vector2(1191.0, 1972.0)))

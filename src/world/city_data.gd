@@ -10,7 +10,7 @@ enum { NANTES, PARIS, BORDEAUX, MARSEILLE, LYON, NANTES_NORD, SAINT_DENIS, MERIG
 static func profiles() -> Array[Dictionary]:
 	return [
 		{"id": &"nantes", "name": "Nantes", "sign": "NANTES / NAONED", "slogan": "Éléphant en liberté", "origin": Vector2(-8700.0, -2600.0), "spawn": Vector2(950.0, 2050.0)},
-		{"id": &"paris", "name": "Paris", "sign": "PARIS", "slogan": "Stationnement : 48 € de l'heure", "origin": Vector2(-2500.0, -7400.0), "spawn": Vector2(3310.0, 1996.0), "shutters": false},
+		{"id": &"paris", "name": "Paris", "sign": "PARIS", "slogan": "Stationnement : 48 € de l'heure", "origin": Vector2(-2500.0, -7400.0), "spawn": Vector2(3310.0, 1996.0)},
 		{"id": &"bordeaux", "name": "Bordeaux", "sign": "BORDEAUX", "slogan": "Ici on dit chocolatine", "origin": Vector2(-6500.0, 3400.0), "spawn": Vector2(716.0, 2493.0)},
 		{"id": &"marseille", "name": "Marseille", "sign": "MARSEILLE", "slogan": "C'est pas la France, c'est mieux", "origin": Vector2(5000.0, 6000.0), "spawn": Vector2(1788.0, 2463.0)},
 		{"id": &"lyon", "name": "Lyon", "sign": "LYON", "slogan": "Capitale autoproclamée du bouchon", "origin": Vector2(4600.0, -2600.0), "spawn": Vector2(1169.0, 1794.0)},

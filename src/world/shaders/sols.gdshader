@@ -49,7 +49,7 @@ void fragment() {
 		nt = mix(nt, texture(ground_n, vec3(uv2, slot)), m);
 	}
 	col *= tint * (0.80 + 0.40 * noise(wpos.xz * 0.09 + wpos.y * 0.13)) * (0.9 + 0.2 * noise(wpos.xz * 0.9));
-	float rough = nt.a;
+	float rough = max(nt.a, 0.82); // sol sec : mat, même à contre-jour
 	vec2 d = nt.rg * 2.0 - 1.0;
 	float metal = 0.0;
 	if (layer == ZINC) { // feuilles de zinc à joint debout, tous les 65 cm
@@ -74,7 +74,7 @@ void fragment() {
 	ALBEDO = col * (1.0 - 0.42 * w) * (1.0 - 0.3 * puddle);
 	ROUGHNESS = mix(mix(rough, rough * 0.42, w), 0.03, puddle);
 	METALLIC = metal;
-	SPECULAR = layer == 3.0 ? 0.02 : 0.35;
+	SPECULAR = layer == 3.0 ? 0.02 : mix(0.15, 0.5, max(w, puddle));
 	AO = nt.b;
 	AO_LIGHT_AFFECT = 0.4;
 	d *= 1.0 - puddle;

@@ -35,7 +35,7 @@ OLD = {
 OLD |= {"nantes_nord": OLD["nantes"], "merignac": OLD["bordeaux"], "marseille_nord": OLD["marseille"], "lyon_est": OLD["lyon"]}
 RENDER = [(.95, .94, .90), (.90, .88, .82), (.86, .84, .80), (.93, .89, .78), (.82, .83, .84)]
 BRICK = [(1., .95, .9), (.92, .85, .8), (1.05, 1., .95)]
-ACCENT = [(.72, .28, .16), (.20, .38, .55)]
+ACCENT = [(.78, .60, .50), (.62, .68, .72)]
 SUBURBS = {"nantes_nord", "saint_denis", "merignac", "marseille_nord", "lyon_est"}
 PARAPET = {"paris", "lyon"} # quais bordés d'un parapet de pierre ; ailleurs, quais ouverts
 BED = -9.0
@@ -79,6 +79,7 @@ class City:
         self.rng = random.Random(name)
         self.chunks: dict = {}
         self.lights: list = []
+        self.party: list = [] # murs mitoyens portant des souches : x, z, lacet, immeuble
 
     def layer(self, name: str) -> list:
         out = []
@@ -147,7 +148,8 @@ def classify(c: City, g, p: dict, h: float) -> tuple:
         roof = roof or ("ardoise" if c.name in ("nantes", "paris") else "tuile")
         return "monument", "pierre", pick([(.86, .82, .74), (.80, .76, .68)]), roof, .9 if nature in ("Eglise", "Chapelle") and roof != "gravier" else pitch[roof]
     if use in ("Industriel", "Sportif", "Agricole") or nature.startswith("Industriel") or (area > 1500 and h < 12 and year > 1950):
-        return "hall", r.choice(["bardage", "bardage", "beton", "brique"]) if year == 0 or year > 1945 else "brique", pick([(.75, .77, .78), (.62, .66, .70), (.85, .84, .80), (.50, .55, .60)]), "gravier", 0.
+        wall = r.choice(["bardage", "bardage", "beton", "brique"]) if year == 0 or year > 1945 else "brique"
+        return "hall", wall, pick(BRICK if wall == "brique" else [(.75, .77, .78), (.62, .66, .70), (.85, .84, .80), (.50, .55, .60)]), "gravier", 0.
     if h > 32 and (use == "Commercial et services" or area > 900) and (year == 0 or year > 1960) and not suburb:
         return "bureaux", "beton", pick([(.42, .48, .54), (.30, .34, .38), (.60, .62, .62)]), "gravier", 0.
     if year == 0: # année inconnue : déduite du toit et de la hauteur
@@ -229,6 +231,15 @@ def walls(c: City, geoms: list, info: list, roads: Near) -> None:
             spans.setdefault(int(k), []).append((lo, hi, hh))
     street = np.zeros(len(a), dtype=bool)
     street[roads.tree.query(shapely.points((a + b) * .5 + n * 5.0), predicate="dwithin", distance=5.0)[0]] = True
+    mid = (a + b) * .5
+    view = shapely.linestrings(np.stack([mid + n * .6, mid + n * 14.0], axis=1)) # façade dégagée (place, parc, quai) : aussi soignée que sur rue
+    clear = np.ones(len(a), dtype=bool)
+    clear[STRtree(geoms).query(view, predicate="intersects")[0]] = False
+    street |= clear
+    for k, lo, hi, hh, other in zip(ee, np.minimum(t0, t1), np.maximum(t0, t1), hs[j[idx]], j[idx]): # souches de cheminées sur les murs mitoyens
+        i = int(own[k])
+        if hi - lo > 6 and i < other and abs(hh - hs[i]) < 4 and all(info[x]["style"] in ("haussmann", "faubourg", "ancien") for x in (i, int(other))):
+            c.party.append((*(a[k] + d[k] * (lo + hi) * .5), math.atan2(-d[k][1], d[k][0]), int(other) if hh > hs[i] else i))
     shop, seed = [], []
     for i, f in enumerate(info):
         r = random.Random(i * 7919 + 13)
@@ -286,6 +297,9 @@ def minus(a, b):
 def roofs(c: City, geoms: list, info: list) -> None:
     """Les maisons mitoyennes de même hauteur partagent leur toit : le faîtage court le long de la rue."""
     groups: dict = {}
+    party: dict = {}
+    for x, z, yaw, i in c.party:
+        party.setdefault(i, []).append((x, z, yaw))
     for i, f in enumerate(info):
         groups.setdefault((f["h"], f["roof"], f["slope"]), []).append(i)
     for (h, roof, slope), ids in groups.items():
@@ -322,13 +336,16 @@ def roofs(c: City, geoms: list, info: list) -> None:
             m = p.representative_point()
             c.chunk(m.x, m.y)["roofs"].setdefault(roof, []).append(np.stack([t[..., 0], y, t[..., 1]], axis=-1))
             r = random.Random(int(p.area * 97))
+            stacks = [v for i in ids for v in party.get(i, []) if p.contains(Point(v[:2]))]
+            for x, z, yaw in stacks:
+                c.prop("souche_mur", x, z, yaw, 1., h + (float(rise(np.array(Point(x, z).distance(edge)))) if slope > 0 else 0.))
             x0, z0, x1, z1 = p.bounds
             inside = p.buffer(-1.6)
             for _ in range(min(int(p.area / (110 if slope > 0 else 260)) + 1, 30)): # souches de cheminée, climatiseurs, antennes
                 pt = Point(r.uniform(x0, x1), r.uniform(z0, z1))
                 if inside.contains(pt):
                     top = h + (float(rise(np.array(pt.distance(edge)))) - .5 if slope > 0 else 0.)
-                    kind = ("souche" if r.random() < .8 else "antenne") if slope > 0 else ("clim" if r.random() < .75 else "antenne")
+                    kind = ("souche" if not stacks and r.random() < .8 else "antenne") if slope > 0 else ("clim" if r.random() < .75 else "antenne")
                     c.prop(kind, pt.x, pt.y, r.choice([0., math.pi / 2]), 1., top)
 
 
