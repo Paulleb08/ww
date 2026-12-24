@@ -237,7 +237,7 @@ func _build_body() -> void:
 	if tier >= 0:
 		var uniform: Color = Police.TIERS[tier]["uniform"]
 		look = {"model": [["police", "police_gilet"].pick_random(), ["police", "police_gilet"].pick_random(), "bac", "assaut", "assaut"][tier], "beard": randf() * 0.6, "shaved": 0.8, "tint": {}}
-		for cloth: String in ["elvs_male_shirt_tie_tucked1", "cortu_cargo_pants", "mindfront_patrol_cap", "mindfront_tactical_vest_male", "mindfront_knitted_sweater_01", "mrgreaterthan_m1_helmet"]:
+		for cloth: String in ["elvs_male_shirt_tie_tucked1", "mindfront_male_trousers_2", "cortu_cargo_pants", "mindfront_patrol_cap", "mindfront_tactical_vest_male", "mindfront_knitted_sweater_01", "mrgreaterthan_m1_helmet"]:
 			look["tint"][cloth] = uniform.darkened(0.0 if cloth.begins_with("elvs") else 0.45)
 	elif gang:
 		look = {"model": ["truand1", "truand2"].pick_random(), "beard": randf(), "shaved": 0.9, "tint": {"elvs_hooded_sweat_jacket1": Color(0.05, 0.05, 0.055)}}

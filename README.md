@@ -5,7 +5,7 @@ Action-aventure 3D en monde ouvert (Godot 4.3+, GDScript typé strict). Les vill
 ## Contenu : 3 héros, 5 villes et leurs banlieues, 30 missions, 5 types de boulots, build macOS
 
 - `src/core/` : scène principale, `GameInput` (InputMap clavier + manette Xbox, retour haptique), `ProcMesh` (primitives procédurales)
-- `src/characters/` : corps humain skinné, habillage, animation et ragdoll (`human_body.gd`)
+- `src/characters/` : corps humain skinné, habillage, animation (marche, course, visée, vie au repos) et ragdoll (`human_body.gd`), matières de peau, d'œil, de cheveux et de tissu
 - `src/player/` : les trois héros (`heroes.gd`), déplacement et tir à pied (`player.gd`) + caméra 3e personne (`camera_rig.gd`)
 - `src/vehicles/` : berline, citadine, SUV et utilitaire à physique lourde (`vehicle.gd`)
 - `src/world/` : monde, campagne et autoroutes (`world.gd`), villes réelles (`city_generator.gd` lit `assets/cities/*.bin`, `city_data.gd` pour ce qui est propre au jeu), monuments (`landmarks.gd`, `monument.gd`), cycle jour/nuit et pluie (`day_night.gd`), shaders PBR (`shaders/`)
@@ -116,7 +116,7 @@ Une mission échoue si le héros meurt ou est arrêté, si le véhicule de missi
 
 ## Télécharger (Mac Apple Silicon)
 
-[`Hexagone_GTA.dmg`](Hexagone_GTA.dmg) (476 Mo) : l'ouvrir et glisser Hexagone sur Applications (voir *Installation sur Mac* ci-dessous).
+[`Hexagone_GTA.dmg`](Hexagone_GTA.dmg) (559 Mo) : l'ouvrir et glisser Hexagone sur Applications (voir *Installation sur Mac* ci-dessous).
 
 ## Build macOS (.dmg)
 
@@ -181,7 +181,7 @@ Touches de debug : **F6** pluie on/off, **F7** +1 heure, **F8** téléportation 
 - **Véhicule** : 1 450 kg, propulsion, boîte auto 5 rapports avec coupure de couple et vibration au passage, direction qui se durcit avec la vitesse, adhérence `grip` (1.0 sur sec, 0.65 sur mouillé, pilotée par la météo). Dégâts localisés : carrosserie enfoncée au point d'impact, choc avant = perte de puissance et fumée, choc latéral violent ou balle dans une roue = crevaison.
 - **Couches de collision** : 1 = monde et joueur, 2 = véhicules, 4 = passants, 8 = ragdolls. Les passants ne bloquent pas les voitures : un choc est détecté par proximité dans la boîte locale du véhicule.
 - **Rendu réaliste** : ciel procédural (soleil, lune, étoiles, nuages), tonemapping ACES, SSAO + SSIL, SSR, brouillard volumétrique, profondeur de champ lointaine. Menu pause → **Graphismes** : Bas (FSR 0,75, sans SSAO/SSR), Moyen, Élevé (défaut, + SSIL et profondeur de champ), Ultra (+ SDFGI, illumination globale temps réel, coûteux).
-- **Modèles** (`tools/*.py`, Blender en module Python : `pip install bpy scikit-image scipy pillow fast_simplification`) : `cars.py` (4 voitures, ~20 000 triangles chacune avec habitacle, optiques et roues, plus une version lointaine), `props.py` (mobilier urbain, équipements d'immeuble, arbres), `textures.py` (matières calculées, enseignes et affiches). Sans Blender (`pip install numpy scipy shapely pillow requests mapbox_earcut fast_simplification pyproj matplotlib`) : `monuments.py assets/monuments [noms]` (monuments et campagne, plus un volume `.ao` des creux qui sert à la patine), `facades.py assets/props` (pièces de façade), `statues.py` et `people.py` (données MakeHuman à fournir : statues, 26 personnages), `photos.py` (matières ambientCG), `cities_fetch.py` puis `cities.py` (téléchargement et préparation des villes ; positions des monuments dans `cities_landmarks.py`). Relancer un générateur n'est utile que pour modifier ses modèles.
+- **Modèles** (`tools/*.py`, Blender en module Python : `pip install bpy scikit-image scipy pillow fast_simplification`) : `cars.py` (4 voitures, ~20 000 triangles chacune avec habitacle, optiques et roues, plus une version lointaine), `props.py` (mobilier urbain, équipements d'immeuble, arbres), `textures.py` (matières calculées, enseignes et affiches). Sans Blender (`pip install numpy scipy shapely pillow requests mapbox_earcut fast_simplification pyproj matplotlib`) : `monuments.py assets/monuments [noms]` (monuments et campagne, plus un volume `.ao` des creux qui sert à la patine), `facades.py assets/props` (pièces de façade), `statues.py` et `people.py` (données MakeHuman à fournir : statues, 28 personnages : corps, posture, plis des vêtements, creux et relief de peau), `photos.py` (matières ambientCG), `cities_fetch.py` puis `cities.py` (téléchargement et préparation des villes ; positions des monuments dans `cities_landmarks.py`). Relancer un générateur n'est utile que pour modifier ses modèles.
 - **Façades** : `facades.py` modélise une cinquantaine de pièces (fenêtres à croisée, clé et mascaron, persiennes, lambrequins lyonnais, garde-corps en ferronnerie, balcons filants, corniches, génoises, portes cochères, devantures, lucarnes, souches), assemblées par ville et par époque (`STYLES` et `REGIONS` dans `city_generator.gd`). `murs.gdshader` perce les murs à moins de 60 m pour laisser voir ces pièces, puis les dessine lui-même au-delà. Pierre de taille : joints et refends calculés (`facade_commun.gdshaderinc` pour les immeubles, `surface.gdshader` pour les monuments).
 - **Coût d'affichage** : 2 à 7 millions de triangles, jusqu'à 4 400 appels de dessin et environ 1 Go de mémoire vidéo par image, ombres comprises. Si le Mac peine, baisser Graphismes dans le menu pause.
 - **Audio** : tout est synthétisé au lancement (`AudioStreamGenerator` pour la radio et le moteur, `AudioStreamWAV` pour les bruitages).
@@ -192,10 +192,10 @@ Touches de debug : **F6** pluie on/off, **F7** +1 heure, **F8** téléportation 
 - **Matières photo** : [ambientCG](https://ambientcg.com), CC0.
 - **Corps, visages, peaux, statues** : [MakeHuman](http://www.makehumancommunity.org), CC0.
 - **Vêtements et coiffures de la communauté MakeHuman** ([paquets](https://static.makehumancommunity.org/assets/assetpacks.html)), adaptés (simplifiés, recolorés) :
-  - [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) : Elvaerwyn (casquette, sweat à capuche, chemises, pantalon, coiffures, ballerines), Mindfront (bonnet, pulls, casquette de patrouille, gilet tactique), punkduck (jean homme) ;
-  - [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) : punkduck (jean femme, tennis) ;
+  - [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) : Elvaerwyn (casquette, sweat à capuche, chemises, coiffures, ballerines), Mindfront (bonnet, pulls, gilet long, pantalons, jean, casquette de patrouille, gilet tactique), punkduck (jean homme) ;
+  - [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) : punkduck (jean femme, tennis, baskets de toile) ;
   - CC BY : culturalibre (baskets) ;
-  - CC0 : MRT, Namuhekam, MrGreaterThan, Cortu Johnstone, janexx.
+  - CC0 : MRT, Namuhekam, MrGreaterThan, Cortu Johnstone, janexx, Elvaerwyn (t-shirt), culturalibre et RehmanPolanski (coiffures).
 - **Moteur** : [Godot Engine](https://godotengine.org/license), MIT.
 
 Les monuments sont des interprétations modélisées pour ce projet. Œuvre de fiction : personnages, entreprises et enseignes sont inventés.

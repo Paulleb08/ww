@@ -17,7 +17,7 @@ const LIST: Array[Dictionary] = [
 	{
 		"name": "Yanis", "full": "Yanis Belkacem", "from": "Cité des Cigales, Marseille", "color": Color(0.95, 0.62, 0.2), "weapon": 2,
 		"home": [CityData.MARSEILLE_NORD, Vector2(2547.0, 1845.0)], "car": {"kind": &"citadine", "paint": Color(0.75, 0.75, 0.73)},
-		"look": {"model": "yanis", "hair_color": Color(0.045, 0.034, 0.028), "beard": 0.7, "shaved": 0.8, "tint": {"namuhekam_male_polo_shirt": Color(0.03, 0.12, 0.11), "punkduck_male_classic_jeans": Color(0.1, 0.15, 0.26)}},
+		"look": {"model": "yanis", "skin_tone": Color(0.95, 0.87, 0.8), "hair_color": Color(0.045, 0.034, 0.028), "beard": 0.7, "shaved": 0.8, "tint": {"namuhekam_male_polo_shirt": Color(0.03, 0.12, 0.11), "punkduck_male_classic_jeans": Color(0.1, 0.15, 0.26)}},
 		"haunts": [
 			[CityData.MARSEILLE_NORD, Vector2(2521.0, 1665.0), "Oui maman, je mange. Je te rappelle."],
 			[CityData.MARSEILLE, Vector2(2203.0, 2406.0), "Un café sur la Canebière, et déjà trois personnes qui veulent me vendre une montre."],

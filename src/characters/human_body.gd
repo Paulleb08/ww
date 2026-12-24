@@ -6,8 +6,8 @@ extends Node3D
 
 const DIR := "res://assets/people/"
 const HAIR: Array[Color] = [Color(0.045, 0.035, 0.03), Color(0.09, 0.06, 0.045), Color(0.22, 0.14, 0.08), Color(0.36, 0.25, 0.14), Color(0.58, 0.45, 0.28), Color(0.55, 0.54, 0.52)]
-const CIVILIANS: Array[String] = ["h_costume", "h_polo", "h_pull", "h_ouvrier", "h_capuche", "h_bonnet", "h_chemise", "h_veste",
-	"f_pull", "f_tailleur", "f_mariniere", "f_capuche", "f_agee", "f_costume", "f_chemisier", "f_col_roule", "f_debardeur"]
+const CIVILIANS: Array[String] = ["h_costume", "h_polo", "h_pull", "h_ouvrier", "h_capuche", "h_bonnet", "h_chemise", "h_veste", "h_tshirt",
+	"f_pull", "f_tailleur", "f_mariniere", "f_capuche", "f_agee", "f_costume", "f_chemisier", "f_col_roule", "f_debardeur", "f_gilet"]
 ## Teintes possibles des vêtements portés par les passants.
 const DYES: Dictionary = {
 	"elvs_hooded_sweat_jacket1": [Color(0.3, 0.31, 0.33), Color(0.12, 0.16, 0.28), Color(0.35, 0.07, 0.08), Color(0.13, 0.25, 0.18)],
@@ -20,8 +20,9 @@ const DYES: Dictionary = {
 	"cortu_cargo_pants": [Color(0.36, 0.31, 0.23), Color(0.16, 0.18, 0.15), Color(0.1, 0.1, 0.11)],
 	"toigo_female_double-breasted_suit": [Color(0.12, 0.13, 0.17), Color(0.4, 0.36, 0.3), Color(0.28, 0.1, 0.14)],
 	"toigo_female_suit": [Color(0.12, 0.12, 0.14), Color(0.2, 0.25, 0.36), Color(0.45, 0.42, 0.38)],
-	"dressupdoc_balletflat1": [Color(0.02, 0.02, 0.022), Color(0.12, 0.03, 0.03), Color(0.25, 0.18, 0.12)],
-	"dressupdoc_domsjeans1": [Color(0.02, 0.02, 0.022), Color(0.15, 0.08, 0.04)],
+	"elvs_crude_t-shirt_male": [Color(0.7, 0.7, 0.68), Color(0.08, 0.09, 0.11), Color(0.25, 0.32, 0.4), Color(0.36, 0.1, 0.1)],
+	"mindfront_cardigan_long_open_front": [Color(0.42, 0.38, 0.33), Color(0.18, 0.2, 0.25), Color(0.32, 0.14, 0.14)],
+	"toigo_camisole_top": [Color(0.6, 0.58, 0.54), Color(0.1, 0.1, 0.12), Color(0.4, 0.16, 0.2), Color(0.2, 0.32, 0.36)],
 	"toigo_long_full_skirt": [Color(0.05, 0.06, 0.1), Color(0.16, 0.05, 0.06), Color(0.13, 0.13, 0.09)],
 	"janexx_old_female_sweater": [Color(0.42, 0.22, 0.3), Color(0.3, 0.36, 0.44), Color(0.5, 0.46, 0.38)],
 }
@@ -40,6 +41,14 @@ var hand: BoneAttachment3D # main droite
 var _phase: float = 0.0
 var _crouch: float = 0.0
 var _aim: float = 0.0
+var _time: float = 0.0
+var _seed: float = randf() * 100.0 # déphase respiration, appuis et clignements d'une personne à l'autre
+var _look := Vector2.ZERO # lacet et tangage visés par le regard
+var _gaze := Vector2.ZERO
+var _next_look: float = 0.0
+var _leg := Vector2.ZERO # longueurs de cuisse et de jambe
+var _thigh := PackedFloat32Array([0.0, 0.0])
+var _knee := PackedFloat32Array([0.0, 0.0])
 var _rest: Dictionary = {} # os -> base globale au repos
 var _bodies: Array[RigidBody3D] = []
 var _offsets: Array[Transform3D] = []
@@ -48,7 +57,7 @@ static var _info: Dictionary = {}
 static var _materials: Dictionary = {} # partagées entre personnages habillés pareil
 
 
-## look : {model, tint {vêtement: couleur}, hair_color, beard, shaved} ; modèles et vêtements : voir tools/people.py.
+## look : {model, tint {vêtement: couleur}, hair_color, beard, shaved, skin_tone} ; modèles et vêtements : voir tools/people.py.
 static func create(look: Dictionary) -> HumanBody:
 	var body := HumanBody.new()
 	body._dress(look)
@@ -65,7 +74,8 @@ static func random_look() -> Dictionary:
 	var old := model in ["h_pull", "f_agee"]
 	var dark := model in ["h_polo", "h_bonnet", "h_chemise", "f_capuche", "f_costume", "f_chemisier", "f_debardeur"]
 	return {"model": model, "tint": tint, "hair_color": HAIR[randi() % 2] if dark else HAIR[-1] if old else HAIR.pick_random(),
-		"beard": 0.0 if model.begins_with("f_") else randf_range(0.0, 0.9), "shaved": randf_range(0.4, 0.95)}
+		"beard": 0.0 if model.begins_with("f_") else randf_range(0.0, 0.9), "shaved": randf_range(0.4, 0.95),
+		"skin_tone": ([Color.WHITE, Color(1.0, 0.94, 0.9), Color(0.93, 0.86, 0.8)] as Array[Color]).pick_random()}
 
 
 func _dress(look: Dictionary) -> void:
@@ -79,6 +89,7 @@ func _dress(look: Dictionary) -> void:
 			mi.set_surface_override_material(s, _material(mi.mesh.surface_get_material(s).resource_name, look))
 	for i: int in skeleton.get_bone_count():
 		_rest[skeleton.get_bone_name(i)] = skeleton.get_bone_global_rest(i).basis.orthonormalized()
+	_leg = Vector2(skeleton.get_bone_rest(skeleton.find_bone("tibiaD")).origin.length(), skeleton.get_bone_rest(skeleton.find_bone("piedD")).origin.length())
 	hand = BoneAttachment3D.new()
 	hand.bone_name = "mainD"
 	skeleton.add_child(hand)
@@ -95,7 +106,7 @@ static func _material(id: String, look: Dictionary) -> ShaderMaterial:
 	var cloth := id.get_slice("__", 1)
 	var tint: Dictionary = look.get("tint", {})
 	var hair: Color = look.get("hair_color", HAIR[0])
-	var key := "%s|%s|%s|%.1f|%.1f" % [id, tint.get(cloth, ""), hair if kind != "tissu" else Color.BLACK, look.get("beard", 0.0), look.get("shaved", 0.6)]
+	var key := "%s|%s|%s|%.1f|%.1f|%s" % [id, tint.get(cloth, ""), hair if kind != "tissu" else Color.BLACK, look.get("beard", 0.0), look.get("shaved", 0.6), look.get("skin_tone", "")]
 	if _materials.has(key):
 		return _materials[key]
 	var mean: Array = info["mean"]
@@ -105,13 +116,20 @@ static func _material(id: String, look: Dictionary) -> ShaderMaterial:
 		"peau":
 			shader = "skin"
 			p.erase("mean")
-			p.merge({"hair": hair, "beard": look.get("beard", 0.0), "shaved": look.get("shaved", 0.6)})
-		"cheveux", "poil":
+			p.merge({"hair": hair, "beard": look.get("beard", 0.0), "shaved": look.get("shaved", 0.6), "tone": look.get("skin_tone", Color.WHITE)})
+		"cheveux":
 			shader = "hair"
-			p.merge({"tint": hair, "cut": 0.35 if kind == "cheveux" else 0.12})
+			p["tint"] = hair
+		"poil":
+			shader = "brow"
+			p.erase("mean")
+			p["tint"] = hair
 		"oeil":
-			p["gloss"] = 1.0
+			shader = "eye"
+			p.erase("mean")
 		_:
+			p["metres"] = info["scale"]
+			p["gloss"] = 0.6 if "shoe" in cloth or "sneaker" in cloth else 0.0
 			if tint.has(cloth):
 				p.merge({"tint": tint[cloth], "dye": 1.0})
 	if info["normal"]:
@@ -128,7 +146,7 @@ func add_gun() -> void:
 	var gun := Node3D.new()
 	hand.add_child(gun)
 	var hand_rest: Basis = _rest["mainD"]
-	gun.transform = Transform3D(hand_rest.inverse() * Basis(Vector3.RIGHT, -PI * 0.5), hand_rest.inverse() * Vector3(0.01, -0.09, -0.02))
+	gun.transform = Transform3D(hand_rest.inverse() * _z(0.30) * Basis(Vector3.RIGHT, -PI * 0.5), hand_rest.inverse() * Vector3(-0.015, -0.085, -0.01))
 	ProcMesh.part(gun, ProcMesh.box(Vector3(0.026, 0.034, 0.19)), Vector3(0.0, 0.045, -0.06), steel)
 	ProcMesh.part(gun, ProcMesh.box(Vector3(0.022, 0.022, 0.13)), Vector3(0.0, 0.018, -0.05), steel)
 	ProcMesh.part(gun, ProcMesh.box(Vector3(0.026, 0.11, 0.045)), Vector3(0.0, -0.035, 0.012), grip).rotation.x = 0.25
@@ -155,46 +173,69 @@ static func _z(a: float) -> Basis:
 
 ## Avance l'animation. speed en m/s ; aim = tangage de visée (NAN : pas de visée).
 func pose(delta: float, speed: float, aim: float = NAN, crouch: bool = false, panic: bool = false) -> void:
+	_time += delta
 	var run := clampf((speed - 1.8) / 3.0, 0.0, 1.0)
 	var move := clampf(speed / 1.2, 0.0, 1.0)
-	_phase = fmod(_phase + delta * lerpf(5.6 * clampf(speed / 1.4, 0.5, 1.4) * move + 0.9 * (1.0 - move), 10.5, run), TAU)
+	_phase = fmod(_phase + delta * lerpf(6.2 * clampf(speed / 1.4, 0.5, 1.4) * move + 0.9 * (1.0 - move), 10.5, run), TAU)
 	_crouch = move_toward(_crouch, 1.0 if crouch else 0.0, delta * 5.0)
 	_aim = move_toward(_aim, 0.0 if is_nan(aim) else 1.0, delta * 7.0)
 	var pitch := 0.0 if is_nan(aim) else aim
-	var stride := lerpf(0.42, 0.78, run) * move
-	var bob := absf(sin(_phase)) * lerpf(0.022, 0.05, run) * move
+	var stride := lerpf(0.36, 0.78, run) * move
+	var idle := (1.0 - move) * (1.0 - _crouch) * (1.0 - _aim) * (0.0 if panic else 1.0)
+	var lean := sin(_time * 0.35 + _seed) * idle # le poids passe d'une jambe sur l'autre
+	lean = signf(lean) * smoothstep(0.15, 0.75, absf(lean))
+	var breath := sin(_time * 1.7 + _seed) * (0.4 + 0.6 * idle)
 	var hip := skeleton.find_bone("hanches")
 	var parent_scale_free := skeleton.get_bone_rest(hip).origin
-	skeleton.set_bone_pose_position(hip, parent_scale_free + Vector3(0.0, bob - 0.02 * move - 0.36 * _crouch, 0.05 * _crouch))
+	var reach := 0.0 # hauteur de bassin qui pose au sol la jambe la plus longue
+	for i: int in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var p := _phase + PI * i
+		var rest_leg := maxf(-lean * side, 0.0) # jambe déchargée : genou souple, pointe ouverte
+		_thigh[i] = sin(p) * stride + 0.12 * run + 1.25 * _crouch + maxf(cos(p), 0.0) * 0.22 * move + 0.16 * rest_leg
+		# Le genou plie pendant le passage de la jambe vers l'avant, reste presque tendu à l'appui.
+		_knee[i] = -(0.10 + maxf(cos(p), 0.0) * lerpf(0.95, 1.65, run)) * move - 1.75 * _crouch - 0.03 - 0.30 * rest_leg
+		reach = maxf(reach, _leg.x * cos(_thigh[i]) + _leg.y * cos(_thigh[i] + _knee[i]))
+	var lift := absf(cos(_phase)) * 0.05 * run # course : les deux pieds quittent le sol
+	skeleton.set_bone_pose_position(hip, parent_scale_free + Vector3(0.028 * lean, reach - _leg.x - _leg.y + lift, 0.05 * _crouch))
 	var sway := sin(_phase) * move
-	_turn("hanches", _y(-sway * 0.10) * _z(cos(_phase) * 0.03 * move) * _x(-0.05 * run - 0.25 * _crouch))
-	_turn("ventre", _x(-0.05 * run) * _y(sway * 0.08))
-	_turn("buste", _x(-0.10 * run - 0.02 + sin(_phase * 0.5) * 0.008) * _y(sway * 0.12))
-	_turn("cou", _x(0.10 * run + 0.12 * _crouch))
-	_turn("tete", _x(0.05 * run + 0.12 * _crouch) * _y(-sway * 0.05))
+	_turn("hanches", _y(-sway * 0.10 + 0.05 * lean) * _z(cos(_phase) * 0.03 * move + 0.045 * lean) * _x(-0.05 * run - 0.25 * _crouch))
+	_turn("ventre", _x(-0.05 * run) * _y(sway * 0.08) * _z(-0.05 * lean))
+	_turn("buste", _x(-0.10 * run - 0.02 + breath * 0.012) * _y(sway * 0.12 - 0.04 * lean) * _z(-0.035 * lean))
+	# Le regard se pose ailleurs toutes les deux à cinq secondes.
+	if _time > _next_look:
+		_next_look = _time + randf_range(2.0, 5.0)
+		_look = Vector2(randf_range(-0.55, 0.55), randf_range(-0.10, 0.14)) if randf() < 0.65 else Vector2.ZERO
+	_gaze = _gaze.lerp(_look * (1.0 - _aim) * lerpf(0.35, 1.0, idle), 1.0 - exp(-delta * 4.0))
+	_turn("cou", _x(0.10 * run + 0.12 * _crouch - breath * 0.006 + _gaze.y * 0.4) * _y(_gaze.x * 0.4) * _z(0.02 * lean))
+	_turn("tete", _x(0.05 * run + 0.12 * _crouch + _gaze.y * 0.6) * _y(-sway * 0.05 + _gaze.x * 0.6) * _z(0.02 * lean))
+	var blink := fmod(_time + _seed, 3.7)
+	_turn("paupieres", _x(-0.42 * maxf(0.0, 1.0 - absf(blink - 0.09) / 0.09)))
 	for i: int in 2:
 		var s := "G" if i == 0 else "D"
 		var side := -1.0 if i == 0 else 1.0
 		var p := _phase + PI * i
 		var swing := sin(p)
-		# Le genou plie pendant le passage de la jambe vers l'avant, reste presque tendu à l'appui.
-		var knee := (0.10 + maxf(cos(p), 0.0) * lerpf(0.95, 1.65, run)) * move
-		_turn("cuisse" + s, _x(swing * stride + 0.12 * run + 1.25 * _crouch + maxf(cos(p), 0.0) * 0.22 * move) * _z(-0.02 * side))
-		_turn("tibia" + s, _x(-knee - 1.75 * _crouch - 0.03))
-		_turn("pied" + s, _x(clampf(-swing * 0.25, -0.15, 0.35) * move + 0.50 * _crouch))
+		var rest_leg := maxf(-lean * side, 0.0)
+		_turn("cuisse" + s, _x(_thigh[i]) * _y(-(0.06 + 0.16 * rest_leg) * side * idle) * _z(-0.02 * side - 0.045 * lean))
+		_turn("tibia" + s, _x(_knee[i]))
+		_turn("pied" + s, _x(clampf(-swing * 0.25, -0.15, 0.35) * move + 0.50 * _crouch + 0.14 * rest_leg))
+		_turn("orteils" + s, _x(maxf(-swing, 0.0) * maxf(cos(p) + 0.4, 0.0) * 0.45 * move)) # le talon décolle avant la pointe
 		var arm := -swing * lerpf(0.42, 0.80, run) * move
-		var upper := Basis.from_euler(Vector3(arm, 0.0, -0.09 * side + 0.03 * side * run))
+		var upper := Basis.from_euler(Vector3(arm + 0.02 * breath * idle, 0.0, (-0.01 + 0.03 * run) * side - 0.03 * lean))
 		var fore := _x(lerpf(0.06 + 0.2 * move, 1.45, run) + maxf(arm, 0.0) * 0.35)
 		if panic:
 			upper = _x(2.35 + sin(_phase + i) * 0.12) * _z(-0.25 * side)
 			fore = _x(0.75)
 		if _aim > 0.0:
 			var t := _aim * _aim * (3.0 - 2.0 * _aim)
-			var aimed := _x(PI * 0.5 + pitch + 0.10 * run) * _z((-0.36 if i == 1 else 0.62) * 1.0)
+			var aimed := _x(PI * 0.5 + pitch + 0.10 * run - (0.0 if i == 1 else 0.16)) * _z(-0.30 if i == 1 else 0.34)
 			upper = Basis(upper.get_rotation_quaternion().slerp(aimed.get_rotation_quaternion(), t))
-			fore = Basis(fore.get_rotation_quaternion().slerp((_x(0.06) if i == 1 else _x(0.30) * _z(0.15)).get_rotation_quaternion(), t))
+			fore = Basis(fore.get_rotation_quaternion().slerp((_x(0.06) if i == 1 else _x(0.34) * _z(0.10)).get_rotation_quaternion(), t))
 		_turn("bras" + s, upper)
 		_turn("avant_bras" + s, fore)
+		var grip := lerpf(lerpf(0.10, 0.28, move), 0.95, run) + 0.04 * sin(_time * 0.6 + i * 2.0 + _seed)
+		_turn("doigts" + s, _z(lerpf(0.0 if panic else grip, 1.95, _aim) * -side))
 
 
 ## Détache le corps en ragdoll sous `parent` : un corps rigide par segment, rotules limitées.
