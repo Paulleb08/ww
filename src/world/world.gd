@@ -1,31 +1,45 @@
 class_name World
 extends Node3D
-## Monde ouvert de 8 × 8 km : les cinq villes et leurs banlieues, la campagne, la Méditerranée et les calanques,
-## les autoroutes qui les relient, le cycle jour/nuit et la synchronisation des feux tricolores.
+## Monde ouvert de 23 × 23 km : les cinq villes et leurs banlieues à l'échelle réelle, rapprochées les unes des autres ;
+## entre elles la campagne, la Méditerranée et les autoroutes. Cycle jour/nuit, synchronisation des feux tricolores.
 
 enum Light { GREEN, AMBER, RED }
 
-const TILE: float = 500.0
-const EXTENT: float = 4000.0
-const SEA_Z: float = 3000.0
+const EXTENT: float = 11500.0
+const SEA := Rect2(500.0, 5800.0, 11000.0, 5700.0) # au large de Marseille ; les villes et TERRE en sont exclues
+const COAST := Rect2(9400.0, 5800.0, 2100.0, 4600.0) # arrière-pays marseillais
+const SEA_LEVEL: float = -1.2
 const SIGNAL_CYCLE: float = 30.0
 const HIGHWAY_WIDTH: float = 18.0
+const PLOT := Vector2(190.0, 130.0) # parcelles, comme dans countryside.gdshader
+const ROAD_SIGNS: Array[String] = ["PÉAGE\nPréparez un rein", "Aire du Crachin\nWC fermés depuis 1998", "Limitation à 130\npuis 110, puis 80, puis 130", "Travaux\nMerci de votre patience (1987)",
+	"Contrôle radar\nSouriez, c'est 135 €", "Bouchon 4 km\nVenez comme vous êtes", "Prochaine sortie\nC'était celle d'avant", "Aire des Trois Platanes\nSandwich triangle : 14 €", "Bison Fuité\ndéconseille la France", "Voie du milieu\nn'est pas une résidence"]
 const LAMP_LIGHTS: int = 36 # lumières de lampadaires actives, réparties autour de la caméra
-const TEST_AREA: Vector3 = Vector3(-3750.0, 0.0, -3750.0) # campagne déserte (auto-test)
+const TEST_AREA: Vector3 = Vector3(-10500.0, 0.0, -10000.0) # campagne déserte (auto-test)
 const SIGNAL_COLORS: Array[Color] = [Color(0.1, 1.0, 0.35), Color(1.0, 0.6, 0.05), Color(1.0, 0.08, 0.05)]
-## [nom, entrée (bord de tuile), sortie (bord de tuile)] — chaque extrémité débouche sur un périphérique.
+## [nom, ville de départ, entrée (locale, au bord), ville d'arrivée, entrée] : prolonge les vraies voies coupées par le cadre.
 const HIGHWAYS: Array = [
-	["A11", Vector2(-2500.0, 0.0), Vector2(1000.0, -2250.0)], # Nantes → Paris
-	["A83", Vector2(-3200.0, 500.0), Vector2(-2700.0, 1500.0)], # Nantes → Bordeaux
-	["A10", Vector2(1300.0, -1500.0), Vector2(-2300.0, 1500.0)], # Paris → Bordeaux
-	["A6", Vector2(2200.0, -1500.0), Vector2(2450.0, -500.0)], # Paris → Lyon
-	["A7", Vector2(2850.0, 500.0), Vector2(2650.0, 1500.0)], # Lyon → quartiers nord de Marseille
-	["A62-A9", Vector2(-2000.0, 2000.0), Vector2(2000.0, 2000.0)], # Bordeaux → Marseille
+	["A11", CityData.NANTES, Vector2(2800.0, 1502.0), CityData.PARIS, Vector2(0.0, 3932.0)],
+	["A83", CityData.NANTES, Vector2(2675.0, 2800.0), CityData.BORDEAUX, Vector2(840.0, 0.0)],
+	["A10", CityData.PARIS, Vector2(2102.0, 5500.0), CityData.BORDEAUX, Vector2(2900.0, 284.0)],
+	["A6", CityData.PARIS, Vector2(5444.0, 5500.0), CityData.LYON, Vector2(0.0, 2807.0)],
+	["A7", CityData.LYON, Vector2(635.0, 4700.0), CityData.MARSEILLE_NORD, Vector2(1680.0, 0.0)],
+	["A9", CityData.BORDEAUX, Vector2(2900.0, 3052.0), CityData.MARSEILLE_NORD, Vector2(0.0, 1279.0)],
+	["Route de Rennes", CityData.NANTES_NORD, Vector2(1215.0, 2200.0), CityData.NANTES, Vector2(1732.0, 0.0)],
+	["Route de Saint-Joseph", CityData.NANTES_NORD, Vector2(4770.0, 2200.0), CityData.NANTES, Vector2(2735.0, 0.0)],
+	["N1", CityData.PARIS, Vector2(4607.0, 0.0), CityData.SAINT_DENIS, Vector2(493.0, 2700.0)],
+	["Avenue de Verdun", CityData.MERIGNAC, Vector2(2200.0, 1017.0), CityData.BORDEAUX, Vector2(0.0, 1087.0)],
+	["Cours Émile-Zola", CityData.LYON, Vector2(3100.0, 1806.0), CityData.LYON_EST, Vector2(0.0, 1078.0)],
+	["Avenue de Saint-Louis", CityData.MARSEILLE_NORD, Vector2(3108.0, 2600.0), CityData.MARSEILLE, Vector2(1620.0, 0.0)],
 ]
 
 var cities: Array[CityGenerator] = []
 var day_night: DayNight
 var signal_time: float = 0.0
+var highways: Array[Array] = [] # [nom, PackedVector2Array]
+var preview := Vector3.INF
+
+static var _current: World
 
 var _signal_mats: Array[Material] = []
 var _signal_state: PackedInt32Array = PackedInt32Array([-1, -1])
@@ -46,23 +60,23 @@ static func signal_state(axis: int, t: float) -> int:
 
 
 func _ready() -> void:
+	_current = self
 	for i: int in 6:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = SIGNAL_COLORS[i % 3] * 0.2
 		m.emission_enabled = true
 		m.emission = SIGNAL_COLORS[i % 3]
 		_signal_mats.append(m)
+	CityGenerator.prepare(_signal_mats)
 	_body = StaticBody3D.new()
 	add_child(_body)
 	for p: Dictionary in CityData.profiles():
 		var city := CityGenerator.new()
 		city.profile = p
-		city.signal_materials = _signal_mats
 		add_child(city)
 		cities.append(city)
 	_build_countryside()
 	_build_highways()
-	_build_calanques()
 	for i: int in LAMP_LIGHTS:
 		var l := SpotLight3D.new()
 		l.rotation.x = -PI * 0.5
@@ -114,19 +128,47 @@ func city_index_at(pos: Vector3) -> int:
 	return -1
 
 
+## « Rue Crébillon, Graslin » dans une ville, l'autoroute ou la campagne ailleurs.
 func zone_name(pos: Vector3) -> String:
+	var p := Vector2(pos.x, pos.z)
 	var i := city_index_at(pos)
 	if i >= 0:
-		var l := cities[i].to_local(pos)
-		for d: Array in cities[i].profile["districts"]:
-			if (d[0] as Rect2).has_point(Vector2(l.x, l.z)):
-				return "%s, %s" % [d[1], cities[i].profile["name"]]
-		return String(cities[i].profile["name"])
-	var p := Vector2(pos.x, pos.z)
-	for h: Array in HIGHWAYS:
-		if Geometry2D.get_closest_point_to_segment(p, h[1], h[2]).distance_to(p) < HIGHWAY_WIDTH:
-			return "Autoroute " + String(h[0])
-	return "Méditerranée" if pos.z > SEA_Z else "Campagne"
+		var l := p - Vector2(cities[i].position.x, cities[i].position.z)
+		var area := cities[i].district(l)
+		var street := cities[i].street_name(l)
+		return ("%s, " % street if street != "" else "") + ("%s, " % area if area != "" else "") + String(cities[i].profile["name"])
+	for h: Array in highways:
+		var pts: PackedVector2Array = h[1]
+		for k: int in pts.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, pts[k], pts[k + 1]).distance_to(p) < HIGHWAY_WIDTH:
+				return "Autoroute " + String(h[0])
+	return "Méditerranée" if SEA.has_point(p) and not COAST.has_point(p) else "Campagne"
+
+
+## Points de vue autour desquels le décor est affiché : la caméra, et la destination d'un changement de héros.
+func eyes() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		out.append(cam.global_position)
+	if preview != Vector3.INF:
+		out.append(preview)
+	return out
+
+
+## Charge tout de suite le sol et les murs autour d'un point : téléportation, tests, début de partie.
+func load_now(at: Vector3, view: bool = false) -> void:
+	var i := city_index_at(at)
+	if i >= 0:
+		cities[i].load_now(at, view)
+
+
+## Faux au-dessus d'un quartier dont les collisions ne sont pas chargées : ce qui s'y trouve attend sur place.
+static func solid(at: Vector3) -> bool:
+	if _current == null:
+		return true
+	var i := _current.city_index_at(at)
+	return i < 0 or _current.cities[i].is_solid(at)
 
 
 func _update_signals() -> void:
@@ -139,58 +181,216 @@ func _update_signals() -> void:
 			(_signal_mats[axis * 3 + c] as StandardMaterial3D).emission_energy_multiplier = 5.0 if c == s else 0.0
 
 
+## Le reste du monde, découpé en rectangles par les bords des villes et de la mer.
 func _build_countryside() -> void:
-	var land: Array = []
-	var sea: Array = []
-	var n := int(EXTENT * 2.0 / TILE)
-	for ix: int in n:
-		for iz: int in n:
-			var c := Vector2(-EXTENT + (ix + 0.5) * TILE, -EXTENT + (iz + 0.5) * TILE)
-			if city_index_at(Vector3(c.x, 0.0, c.y)) >= 0:
+	var xs := PackedFloat32Array([-EXTENT, EXTENT, SEA.position.x, COAST.position.x])
+	var zs := PackedFloat32Array([-EXTENT, EXTENT, SEA.position.y, COAST.end.y])
+	for c: CityGenerator in cities:
+		var b := c.bounds()
+		xs.append_array([b.position.x, b.end.x])
+		zs.append_array([b.position.y, b.end.y])
+	xs.sort()
+	zs.sort()
+	var field := ProcMesh.shader_material("res://src/world/shaders/countryside.gdshader", {"ground_c": load(Assets.TEX + "sols_c.png"), "ground_n": load(Assets.TEX + "sols_n.png")})
+	var water := ProcMesh.shader_material(CityGenerator.WATER)
+	for i: int in xs.size() - 1:
+		for j: int in zs.size() - 1:
+			var r := Rect2(xs[i], zs[j], xs[i + 1] - xs[i], zs[j + 1] - zs[j])
+			var c := r.get_center()
+			if r.size.x < 1.0 or r.size.y < 1.0 or city_index_at(Vector3(c.x, 0.0, c.y)) >= 0:
 				continue
-			if c.y > SEA_Z:
-				sea.append(Transform3D(Basis.from_scale(Vector3(TILE, 1.0, TILE)), Vector3(c.x, CityGenerator.WATER_LEVEL, c.y)))
-				ProcMesh.add_shape(_body, ProcMesh.box_shape(Vector3(TILE, 1.0, TILE)), Transform3D(Basis(), Vector3(c.x, -12.5, c.y)))
-			else:
-				var xf := Transform3D(Basis.from_scale(Vector3(TILE, 6.0, TILE)), Vector3(c.x, -3.0, c.y))
-				land.append(xf)
-				ProcMesh.add_shape(_body, ProcMesh.box_shape(Vector3(TILE, 6.0, TILE)), Transform3D(Basis(), xf.origin))
-	ProcMesh.multimesh(self, _unit_box, ProcMesh.shader_material("res://src/world/shaders/countryside.gdshader"), land)
-	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE
-	ProcMesh.multimesh(self, plane, ProcMesh.shader_material(CityGenerator.WATER), sea)
+			var wet := SEA.has_point(c) and not COAST.has_point(c)
+			var plane := PlaneMesh.new()
+			plane.size = r.size
+			ProcMesh.part(self, plane, Vector3(c.x, SEA_LEVEL if wet else 0.0, c.y), water if wet else field)
+			ProcMesh.add_shape(_body, ProcMesh.box_shape(Vector3(r.size.x, 6.0, r.size.y)), Transform3D(Basis(), Vector3(c.x, -12.0 if wet else -3.0, c.y)))
+
+
+func _gate(city: int, local: Vector2) -> PackedVector2Array:
+	var c := cities[city]
+	var out := Vector2.ZERO # sort perpendiculairement au bord
+	if local.x <= 1.0 or local.x >= c.size.x - 1.0:
+		out.x = -1.0 if local.x <= 1.0 else 1.0
+	else:
+		out.y = -1.0 if local.y <= 1.0 else 1.0
+	var p := Vector2(c.position.x, c.position.z) + local
+	return PackedVector2Array([p, p + out * 90.0])
 
 
 func _build_highways() -> void:
 	var rail := ProcMesh.material(Color(0.6, 0.62, 0.64), 0.35, 0.8)
+	rail.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var half := HIGHWAY_WIDTH * 0.5
+	var beam: Array[Vector2] = [Vector2(half + 0.36, 0.42), Vector2(half + 0.28, 0.5), Vector2(half + 0.36, 0.58), Vector2(half + 0.28, 0.66), Vector2(half + 0.36, 0.74)]
+	var verge := Assets.surface("herbe", 4.0, Color(0.32, 0.39, 0.19) / Assets.MEAN, {"gloss": 0.1})
+	var curves: Array[Curve2D] = []
 	for h: Array in HIGHWAYS:
-		var a: Vector2 = h[1]
-		var b: Vector2 = h[2]
-		var dir := (b - a).normalized()
-		var length := a.distance_to(b)
-		var basis := Basis(Vector3.UP, atan2(dir.x, dir.y))
-		var mid := Vector3((a.x + b.x) * 0.5, 0.05, (a.y + b.y) * 0.5)
-		var strip := PlaneMesh.new()
-		strip.size = Vector2(HIGHWAY_WIDTH, length)
-		var road := ProcMesh.part(self, strip, Vector3.ZERO, ProcMesh.shader_material(CityGenerator.ASPHALT, {"tex_c": Assets.tex("bitume_c"), "tex_n": Assets.tex("bitume_n"), "wall_c": Assets.tex("pierre_c"), "strip_markings": true, "strip_length": length, "strip_width": HIGHWAY_WIDTH}))
-		road.transform = Transform3D(basis, mid)
-		# Glissières et terre-plein central, arrêtés à 30 m des villes pour rejoindre le périphérique.
-		for offset: float in [-HIGHWAY_WIDTH * 0.5 - 0.3, 0.0, HIGHWAY_WIDTH * 0.5 + 0.3]:
-			var s := Vector3(0.6 if offset == 0.0 else 0.3, 0.8, length - 60.0)
-			var xf := Transform3D(basis, mid + basis.x * offset + Vector3.UP * 0.35)
-			ProcMesh.part(self, _unit_box, Vector3.ZERO, rail).transform = xf * Transform3D(Basis.from_scale(s), Vector3.ZERO)
-			ProcMesh.add_shape(_body, ProcMesh.box_shape(s), xf)
+		var a := _gate(h[1], h[2])
+		var b := _gate(h[3], h[4])
+		var bend := Curve2D.new()
+		var pull := (b[1] - a[1]).length() * 0.35
+		bend.add_point(a[0])
+		bend.add_point(a[1], Vector2.ZERO, (a[1] - a[0]).normalized() * pull)
+		bend.add_point(b[1], (b[1] - b[0]).normalized() * pull)
+		bend.add_point(b[0])
+		var pts := bend.tessellate(5, 3.0)
+		highways.append([h[0], pts])
+		curves.append(bend)
+		_sweep(pts, [Vector2(-half, 0.08), Vector2(half, 0.08)], CityGenerator.road_material())
+		var last := bend.get_baked_length() - 95.0
+		if last < 100.0:
+			continue
+		var open := PackedVector2Array([bend.sample_baked(95.0)]) # accotements et glissières, arrêtés avant les villes
+		for p: Vector2 in pts:
+			var s := bend.get_closest_offset(p)
+			if s > 100.0 and s < last - 5.0:
+				open.append(p)
+		open.append(bend.sample_baked(last))
+		for side: float in [-1.0, 1.0]:
+			_sweep(open, [Vector2(side * half, 0.07), Vector2(side * (half + 11.0), 0.07)], verge)
+			var line: Array[Vector2] = []
+			for p: Vector2 in beam:
+				line.append(Vector2(p.x * side, p.y))
+			_sweep(open, line, rail)
+		_sweep(open, [Vector2(-0.3, 0.0), Vector2(-0.27, 0.12), Vector2(-0.12, 0.38), Vector2(-0.08, 0.9), Vector2(0.08, 0.9), Vector2(0.12, 0.38), Vector2(0.27, 0.12), Vector2(0.3, 0.0)], Assets.mat("beton"))
+		for k: int in range(1, open.size()):
+			var mid := (open[k] + open[k - 1]) * 0.5
+			var d := open[k] - open[k - 1]
+			var basis := Basis(Vector3.UP, atan2(d.x, d.y))
+			for offset: float in [-half - 0.3, 0.0, half + 0.3]:
+				ProcMesh.add_shape(_body, ProcMesh.box_shape(Vector3(0.6 if offset == 0.0 else 0.3, 0.8, d.length() + 0.3)), Transform3D(basis, Vector3(mid.x, 0.4, mid.y) + basis.x * offset))
+	_dress(curves)
 
 
-## Falaises calcaires blanches à l'est de Marseille.
-func _build_calanques() -> void:
-	var rock := Assets.surface("beton", 22.0, Color(1.35, 1.33, 1.2))
+## Ruban le long d'une route : profil = [écart à l'axe (droite > 0), hauteur]. UV en mètres (travers, long), COLOR.g = 1 (autoroute).
+func _sweep(pts: PackedVector2Array, profile: Array[Vector2], mat: Material) -> void:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := profile.size()
+	var flip := profile[n - 1].x < profile[0].x # toujours vu du dessus
+	var along := 0.0
+	for k: int in pts.size():
+		var d := (pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]).normalized()
+		if k > 0:
+			along += pts[k].distance_to(pts[k - 1])
+		for p: Vector2 in profile:
+			var at := pts[k] + Vector2(-d.y, d.x) * p.x
+			tool.set_color(Color(0.0, 1.0, 0.0))
+			tool.set_uv(Vector2(p.x, along))
+			tool.add_vertex(Vector3(at.x, p.y, at.y))
+		if k > 0:
+			for i: int in n - 1:
+				var q := k * n + i
+				for j: int in ([q - n, q - n + 1, q, q, q - n + 1, q + 1] if flip else [q - n, q, q - n + 1, q - n + 1, q, q + 1]):
+					tool.add_index(j)
+	tool.generate_normals()
+	ProcMesh.part(self, tool.commit(), Vector3.ZERO, mat)
+
+
+## Paysage le long des autoroutes, par tronçons de 300 m : poteaux de glissière, haies des parcelles, bosquets, éoliennes, fermes, villages, panneaux.
+func _dress(curves: Array[Curve2D]) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 13
-	for i: int in 16:
-		var c := Vector3(rng.randf_range(3050.0, 3950.0), -12.0, rng.randf_range(3020.0, 3260.0))
-		var base := rng.randf_range(30.0, 70.0)
-		var top := base * rng.randf_range(0.2, 0.5)
-		var mesh := ProcMesh.frustum(c, Vector2(base, base * rng.randf_range(0.6, 1.4)), c + Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(40.0, 110.0), rng.randf_range(-10.0, 10.0)), Vector2(top, top))
-		ProcMesh.part(self, mesh, Vector3.ZERO, rock)
-		ProcMesh.add_shape(_body, mesh.create_convex_shape(), Transform3D.IDENTITY)
+	rng.seed = 11
+	var road := {} # cases de 12 m proches d'une route
+	for c: Curve2D in curves:
+		for k: int in int(c.get_baked_length() / 6.0):
+			var cell := Vector2i((c.sample_baked(k * 6.0) / 12.0).floor())
+			for x: int in range(-1, 2):
+				for z: int in range(-1, 2):
+					road[cell + Vector2i(x, z)] = true
+	var free := func(p: Vector2, margin: float) -> bool:
+		if SEA.grow(margin).has_point(p) and not COAST.grow(-margin).has_point(p):
+			return false
+		for c: CityGenerator in cities:
+			if c.bounds().grow(margin).has_point(p):
+				return false
+		for x: float in [-margin, 0.0, margin]:
+			for z: float in [-margin, 0.0, margin]:
+				if road.has(Vector2i(((p + Vector2(x, z)) / 12.0).floor())):
+					return false
+		return true
+	var post := ProcMesh.box(Vector3(0.1, 0.75, 0.12))
+	var steel := ProcMesh.material(Color(0.6, 0.62, 0.64), 0.35, 0.8)
+	var signs := 0
+	for i: int in curves.size():
+		var c := curves[i]
+		var length := c.get_baked_length()
+		for part: int in ceili(length / 300.0):
+			var from := part * 300.0
+			var posts: Array[Transform3D] = []
+			for k: int in 75:
+				var s := from + k * 4.0
+				if s < 95.0 or s > length - 95.0:
+					continue
+				for side: float in [-1.0, 1.0]:
+					posts.append(_beside(c, s, side * (HIGHWAY_WIDTH * 0.5 + 0.42)).translated(Vector3.UP * 0.37))
+			if not posts.is_empty():
+				ProcMesh.multimesh(self, post, steel, posts).visibility_range_end = 450.0
+			var at := c.sample_baked(from + 150.0)
+			var trees: Array[Transform3D] = []
+			for _t: int in 5: # bosquets
+				var heart := at + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(30.0, 260.0)
+				for _k: int in rng.randi_range(5, 16):
+					_plant(trees, heart + Vector2(rng.randfn(), rng.randfn()) * 13.0, rng, free)
+			_hedges(trees, at, rng, free)
+			for id: String in ["arbre_a", "arbre_b"]:
+				var some := trees.filter(func(t: Transform3D) -> bool: return (int(absf(t.origin.x)) % 2 == 0) == (id == "arbre_a"))
+				for piece: String in ["_loin_bois", "_loin_feuilles"]:
+					if not some.is_empty():
+						ProcMesh.multimesh(self, Assets.mesh("props/props", id + piece), null, some).visibility_range_end = 1300.0
+			if length < 1500.0:
+				continue
+			var kind := part % 7
+			if kind == 2: # parc éolien
+				for k: int in 5:
+					_place("eolienne", at + (c.sample_baked(from + 200.0) - at).orthogonal().normalized() * 230.0 + Vector2(k * 95.0 - 190.0, rng.randf_range(-60.0, 60.0)), 0.6, free, 20.0)
+			elif kind == 4 or kind == 0:
+				_place("ferme", at + (c.sample_baked(from + 200.0) - at).orthogonal().normalized() * (75.0 if part % 2 == 0 else -75.0), rng.randf() * TAU, free, 26.0)
+			elif kind == 6: # village autour de son clocher
+				var heart := at + (c.sample_baked(from + 200.0) - at).orthogonal().normalized() * -170.0
+				_place("eglise", heart, rng.randf() * TAU, free, 20.0)
+				for k: int in 14:
+					var turn := k * TAU / 7.0 + 0.4 * float(k / 7)
+					_place("maison", heart + Vector2.from_angle(turn) * (38.0 + 32.0 * float(k / 7)), -turn + PI * 0.5 + rng.randf_range(-0.3, 0.3), free, 12.0)
+			if part % 3 == 1:
+				var pose := _beside(c, from + 150.0, HIGHWAY_WIDTH * 0.5 + 4.6)
+				var blue := ProcMesh.material(Color(0.02, 0.1, 0.42), 0.45)
+				cities[0]._board(cities[0].to_local(pose.origin), pose.basis.get_euler().y + PI, Vector2(6.4, 2.5), 3.4, ROAD_SIGNS[signs % ROAD_SIGNS.size()], ProcMesh.material(Color(0.85, 0.85, 0.85), 0.45), blue, Color(0.95, 0.95, 0.95))
+				signs += 1
+
+
+## Repère posé à `offset` mètres à droite de la route, z le long de la voie.
+func _beside(c: Curve2D, s: float, offset: float) -> Transform3D:
+	var p := c.sample_baked(s)
+	var d := (c.sample_baked(s + 1.0) - c.sample_baked(s - 1.0)).normalized()
+	var at := p + Vector2(-d.y, d.x) * offset
+	return Transform3D(Basis(Vector3.UP, atan2(d.x, d.y)), Vector3(at.x, 0.0, at.y))
+
+
+func _plant(trees: Array[Transform3D], p: Vector2, rng: RandomNumberGenerator, free: Callable) -> void:
+	if free.call(p, 6.0):
+		trees.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.55, 1.15)), Vector3(p.x, -0.1, p.y)))
+
+
+## Arbres de haie sur le bord des parcelles voisines (une limite sur deux).
+func _hedges(trees: Array[Transform3D], at: Vector2, rng: RandomNumberGenerator, free: Callable) -> void:
+	var q := at.rotated(-0.3)
+	for r: int in range(floori(q.y / PLOT.y) - 1, floori(q.y / PLOT.y) + 3):
+		if posmod(r, 2) == 0:
+			for k: int in 32:
+				_plant(trees, Vector2(q.x - 150.0 + k * 9.5 + rng.randf_range(-2.0, 2.0), r * PLOT.y + rng.randf_range(-1.5, 1.5)).rotated(0.3), rng, free)
+		var x := (floorf((q.x + r * 71.0) / PLOT.x) + 1.0) * PLOT.x - r * 71.0
+		for k: int in 12:
+			_plant(trees, Vector2(x + rng.randf_range(-1.5, 1.5), r * PLOT.y + 8.0 + k * 10.0).rotated(0.3), rng, free)
+
+
+## Construction de campagne (tools/monuments.py) avec ses collisions, si l'endroit est libre.
+func _place(type: String, p: Vector2, yaw: float, free: Callable, margin: float) -> void:
+	if not free.call(p, margin):
+		return
+	var file := "monuments/" + type
+	var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, 0.0, p.y))
+	var mi := ProcMesh.part(self, Assets.mesh(file, "modele"), Vector3.ZERO, null)
+	mi.transform = xf
+	mi.visibility_range_end = 3500.0 if type == "eolienne" or type == "eglise" else 1500.0
+	ProcMesh.add_shape(_body, Assets.mesh(file, "solide").create_trimesh_shape(), xf)

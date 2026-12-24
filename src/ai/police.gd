@@ -173,7 +173,7 @@ func _spawn_unit() -> void:
 	if spot.is_empty():
 		return
 	var t: Dictionary = TIERS[level - 1]
-	var car := traffic.spawn_car(city, spot["node"], spot["heading"], t["paint"], AIDriver.Mode.CHASE)
+	var car := traffic.spawn_car(city, spot["leg"], spot["s"], t["paint"], AIDriver.Mode.CHASE)
 	car.ai.target = player
 	_units.append({"car": car, "tier": level - 1, "deployed": false, "retired": false, "lights": _dress(car, t)})
 

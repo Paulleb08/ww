@@ -60,19 +60,6 @@ def tex(f): G[f.__name__] = f; return f
 
 
 @tex
-def bitume():          # 6 m : granulats, fissures ramifiées, reprises, huile
-    d1, d2, k = cells(160 ** 2, 1); r = rng(2).random(160 ** 2); st = np.clip(1 - d1 * 1.5, 0, 1); a = r[k]
-    f = noise(300, 3, 3); m = noise(4, 4, 6); w1, w2, _ = cells(16, 5)
-    dist = (noise(18, 6, 5) - .5) * .35
-    crack = 1 - step(np.abs(w2 - w1 + dist * .8), .0, .022); crack *= step(noise(3, 7, 3), .66, .78)
-    fine1, fine2, _ = cells(400, 8); al = (1 - step(fine2 - fine1 + (noise(60, 9, 3) - .5) * .25, 0, .07)) * step(noise(3, 10, 4), .66, .76)
-    c = mix(np.broadcast_to(col(.150, .147, .142), (N, N, 3)), col(.31, .30, .285), st * step(a, .35, 1) * .75)
-    c = c * (.72 + .55 * m)[..., None] * (.85 + .3 * f)[..., None]
-    oil = step(noise(5, 11, 5), .70, .82); c = mix(c, col(.04, .04, .042), oil * .55); ck = np.maximum(crack, al * .8); c = mix(c, col(.025, .024, .023), ck * .85)
-    h = st * .0022 * (.4 + a) + noise(8, 12, 4) * .004 - ck * .006
-    save("bitume", c, h, .88 - .12 * st * a - .06 * oil + .05 * ck, 6.0)
-
-
 def slabs(rows, cols, seed, gap, offset=True, wob=.0):
     """Appareil décalé : (distance au joint en m relatifs, identifiant, u, v)."""
     y = np.arange(N) / N * rows; x = np.arange(N) / N * cols; Y, X = np.meshgrid(y, x, indexing="ij")
@@ -97,14 +84,6 @@ def dalles():          # 3 m : dalles de granit et asphalte de trottoir, chewing
 
 
 @tex
-def paves():           # 2 m : pavés de granit bombés
-    e, k, fx, fy = slabs(16, 12, 30, 0, wob=.10); r = rng(31).random((192, 4)); dome = np.clip(e * 2.0 / .045, 0, 1); dome = 1 - (1 - dome) ** 2.2
-    g = noise(300, 32, 2); b = noise(6, 33, 5); j = 1 - step(e * 2.0, .003, .010)
-    c = np.broadcast_to(col(.33, .315, .30), (N, N, 3)) * (.62 + .7 * r[k][..., :1]) * (.8 + .4 * g)[..., None] * (.8 + .35 * b)[..., None] * (1 + (r[k][..., 1:4] - .5) * .05)
-    c = mix(c, col(.075, .07, .06), j * .9)
-    save("paves", c, dome * .014 + g * .0008 + (r[k][..., 0] - .5) * .004, .62 + .25 * j + .1 * g, 2.0)
-
-
 @tex
 def pierre():          # 4 m : calcaire taillé, assises de 40 cm
     e, k, fx, fy = slabs(10, 5, 40, 0); r = rng(41).random((50, 4)); j = 1 - step(e * 4.0, .002, .008); bev = 1 - step(e * 4.0, .004, .020)
@@ -198,11 +177,6 @@ def tissu():           # 0,5 m : armure sergé, plis fins ; couleur neutre teint
 
 
 @tex
-def cuir():            # 0,5 m
-    d1, d2, k = cells(110 ** 2, 130); cr = 1 - step(d2 - d1, .0, .25); b = noise(6, 131, 6); fold = noise((9, 4), 132, 5)
-    v = (.80 - .30 * cr) * (.75 + .4 * b); save("cuir", np.repeat(v[..., None], 3, 2), -cr * .0005 + fold * .010, .42 + .22 * b + .2 * cr, .5, size=1024)
-
-
 @tex
 def peau():            # 0,25 m : pores et marbrures
     d1, d2, k = cells(140 ** 2, 140); pore = np.clip(1 - d1 * 3, 0, 1); b = noise(6, 141, 6); r = noise(14, 142, 4)
@@ -246,8 +220,8 @@ def plaques():         # 16 immatriculations françaises fictives
 
 
 @tex
-def enseignes():       # 32 devantures : noms de commerces inventés
-    NOMS = ["BOULANGERIE DU PONT", "CAFÉ DES HALLES", "PHARMACIE CENTRALE", "TABAC PRESSE", "LE PETIT BOUCHON", "FLEURS & SAISONS", "CRÊPERIE KERLOU", "LIBRAIRIE L'ENCRIER", "BOUCHERIE MARTEL", "PRESSING ÉCLAIR", "OPTIQUE VERNET", "ÉPICERIE DE NUIT", "COIFFURE LUCIE", "LA CAVE D'ANATOLE", "BRASSERIE DU PORT", "CORDONNERIE CLÉS", "FROMAGERIE BASTIDE", "KEBAB DU COIN", "LAVERIE 7J/7", "HÔTEL DU CANAL", "GARAGE LENOIR", "PIZZERIA ROSSINI", "BIJOUTERIE AUBRAC", "TRAITEUR LUNE D'OR", "VÉLOS & CIE", "PÂTISSERIE SOREL", "BAR LE ZINC", "TISSUS MIRABEL", "PRIMEUR DES 4 SAISONS", "AGENCE DU QUAI", "LE COMPTOIR BLEU", "DISQUES SILLON"]
+def enseignes():       # 32 devantures : noms de commerces inventés et moqueurs
+    NOMS = ["PAIN PERDU", "CAFÉ DE LA GRÈVE", "PHARMACIE DU STRESS", "TABAC DE TROP", "LE PETIT BEURK", "FLEURS D'EXCUSE", "CRÊPERIE KERLOUCHE", "LIBRAIRIE PRESQUE", "BOUCHERIE MARTEL", "PRESSING DÉTACHÉ", "OPTIQUE FLOUE", "ÉPICERIE HORS DE PRIX", "DIMINU'TIF COIFFURE", "LA CAVE À DÉCOUVERT", "BRASSERIE DU PORT", "CLÉS MINUTE (30 MIN)", "BIO MAIS CHER", "KEBAB PRESQUE ÉTOILÉ", "LAVERIE CHAUSSETTE SEULE", "HÔTEL DES COURANTS D'AIR", "GARAGE DEVIS SALÉ", "PIZZERIA ROSSINI", "BANQUE DES FRAIS", "TACOS DU TERROIR", "AUTO-ÉCOLE LE CALAGE", "MUTUELLE DU VIDE", "BAR LE ZINC", "TOUT À 2 € (OU PRESQUE)", "POISSONNERIE DU LUNDI", "TAUDIS & FILS IMMOBILIER", "FAUT TIF HAIR", "TÉLÉPHONES TOMBÉS"]
     fonds = [(28, 44, 36), (110, 20, 22), (18, 30, 62), (38, 34, 30), (150, 104, 30), (232, 224, 205), (70, 24, 46), (22, 74, 78)]; im = Image.new("RGB", (4096, 2048)); r = rng(170)
     import glob; fs = [p for p in glob.glob("/usr/share/fonts/truetype/**/*.ttf", recursive=True) if any(k in p for k in ("Bold", "bold"))and not any(k in p for k in ("Mono", "Symbol", "Emoji"))] or [FONT]
     for i, t in enumerate(NOMS):
@@ -262,21 +236,76 @@ def enseignes():       # 32 devantures : noms de commerces inventés
 
 
 @tex
-def affiches():        # 16 affiches inventées (concerts, voyages, tourisme, cinéma)
-    T = [("LOIRE", "à vélo", "800 km de liberté"), ("NUIT BLANCHE", "au port", "samedi 21 h"), ("LE DERNIER BAC", "un film de R. Maurel", "au cinéma"), ("ESTUAIRE", "festival de jazz", "5 - 9 juillet"), ("VENDANGES", "la fête", "entrée libre"), ("CAFÉ MISTRAL", "torréfié ici", "depuis 1931"), ("EXPO", "Fer & Lumière", "Musée du Quai"), ("MARSEILLE", "en 3 heures", "Rail Hexagone"),
-         ("BRETAGNE", "respirez", "tourisme"), ("OPÉRA", "La Tempête", "saison d'hiver"), ("SAVON", "de Provence", "72 % d'olive"), ("CIRQUE NAVARRO", "sous chapiteau", "porte Sud"), ("RADIO 104", "toute la nuit", "écoutez"), ("RUGBY", "la finale", "stade Sud"), ("LYON", "fête des lumières", "décembre"), ("THÉÂTRE", "Les Absents", "20 h 30")]
-    im = Image.new("RGB", (4096, 4096))
-    for i, (a, b, c) in enumerate(T):
-        r = rng(200 + i); W, H = 1024, 1024; h = r.random(); base = np.array([.5 + .4 * np.cos(6.28 * (h + k / 3)) for k in range(3)]); lum = noise(3, 210 + i, 4, n=W)
-        g = np.linspace(1.1, .35, H)[:, None, None] * base * (.75 + .5 * lum[..., None]); p = Image.fromarray((np.clip(g, 0, 1) * 255).astype(np.uint8)); d = ImageDraw.Draw(p); inv = tuple(int(255 * v) for v in np.clip(1.15 - base * .6, 0, 1))
-        for k in range(5):
-            y = 640 + k * 45; pts = [(x, y + 60 * np.sin(x / 1024 * 6.28 * (1 + k * .4) + r.random() * 6)) for x in range(0, 1025, 16)]; d.polygon(pts + [(1024, 1024), (0, 1024)], fill=tuple(int(v * 255 * (.62 - k * .1)) for v in base))
-        x, y, s = r.integers(300, 724), r.integers(330, 430), r.integers(90, 170); d.ellipse((x - s, y - s, x + s, y + s), fill=inv)
-        def t(txt, y, size):
-            f = ImageFont.truetype(FONT, size)
-            while d.textlength(txt, font=f) > 940: size -= 6; f = ImageFont.truetype(FONT, size)
-            d.text((512, y), txt, font=f, fill=(250, 246, 235), anchor="mm")
-        t(a, 140, 190); t(b, 800, 92); t(c, 920, 60); im.paste(p, ((i % 4) * 1024, (i // 4) * 1024))
+def affiches():        # 16 affiches satiriques inventées, dessinées à plat en 1000 × 1540 puis ramenées à une case carrée
+    B = "/usr/share/fonts/"; find = lambda k: next((p for p in sorted(glob.glob(B + "**/*.[to]tf", recursive=True)) if k in os.path.basename(p)), FONT)
+    BLACK, SERIF, TXT = find("Inter-Black") if "Inter-Black" in find("Inter-Black") else find("DejaVuSans-Bold"), find("Caladea-BoldItalic"), find("Carlito-Bold")
+    W, H = 1000, 1540; CR, NO = (246, 239, 222), (24, 24, 30)
+    def moon(d, x, y, r, c): d.ellipse((x - r, y - r, x + r, y + r), fill=c)
+    def rays(d, x, y, c, n=24):
+        for k in range(0, n, 2): a, b = k * 2 * np.pi / n, (k + 1) * 2 * np.pi / n; d.polygon([(x, y), (x + 2000 * np.cos(a), y + 2000 * np.sin(a)), (x + 2000 * np.cos(b), y + 2000 * np.sin(b))], fill=c)
+    def train(d):
+        rays(d, 500, 1000, (238, 176, 72)); d.polygon([(0, 1080), (1000, 980), (1000, 1130), (0, 1230)], fill=(60, 56, 70)); d.rounded_rectangle((60, 700, 1100, 1010), 130, fill=(228, 232, 238)); d.rectangle((300, 880, 1100, 925), fill=(190, 40, 52)); d.polygon([(110, 840), (190, 750), (330, 750), (330, 840)], fill=NO)
+        for k in range(5): d.rounded_rectangle((400 + k * 130, 760, 490 + k * 130, 840), 14, fill=(50, 66, 92))
+        moon(d, 780, 520, 110, CR); moon(d, 780, 520, 94, NO); d.line((780, 520, 780, 445), fill=CR, width=12); d.line((780, 520, 835, 545), fill=CR, width=12)
+    def cone(d):
+        d.rectangle((0, 1040, W, 1200), fill=(66, 66, 74)); d.polygon([(500, 470), (560, 470), (730, 1060), (330, 1060)], fill=(240, 108, 32)); d.polygon([(455, 640), (607, 640), (642, 760), (420, 760)], fill=CR); d.polygon([(388, 870), (674, 870), (706, 980), (356, 980)], fill=CR); d.rounded_rectangle((250, 1050, 810, 1110), 14, fill=(200, 80, 20))
+    def pain(d):
+        rays(d, 500, 780, (228, 164, 84)); d.line((200, 1080, 800, 520), fill=(150, 86, 32), width=190); moon(d, 200, 1080, 95, (150, 86, 32)); moon(d, 800, 520, 95, (150, 86, 32)); d.line((206, 1070, 794, 524), fill=(206, 134, 58), width=140); moon(d, 206, 1070, 70, (206, 134, 58)); moon(d, 794, 524, 70, (206, 134, 58))
+        for k in range(6): x, y = 262 + k * 94, 1016 - k * 88; d.line((x - 46, y - 26, x + 50, y + 22), fill=(246, 214, 150), width=20)
+    def papier(d):
+        for k in range(6): o = k * 26; d.rectangle((180 + o, 460 + o, 700 + o, 1080 + o), fill=CR if k % 2 else (226, 216, 196), outline=(120, 110, 100), width=4)
+        for k in range(9): d.rectangle((370, 660 + k * 56, 370 + (420 if k % 3 else 260), 678 + k * 56), fill=(140, 140, 150))
+        d.ellipse((560, 1010, 800, 1190), outline=(200, 40, 40), width=16); d.text((680, 1100), "REFUSÉ", font=ImageFont.truetype(BLACK, 46), fill=(200, 40, 40), anchor="mm")
+    def oeil(d):
+        d.rectangle((240, 470, 760, 1190), fill=(120, 72, 52)); d.rectangle((280, 510, 720, 1150), fill=(20, 26, 44))
+        for k in range(7): d.polygon([(280, 540 + k * 92), (720, 520 + k * 92), (720, 578 + k * 92), (280, 598 + k * 92)], fill=(228, 214, 176))
+        d.rectangle((280, 760, 720, 900), fill=(20, 26, 44)); [(moon(d, x, 830, 58, CR), moon(d, x + 14, 836, 26, NO)) for x in (410, 590)]
+    def fusee(d):
+        for k in range(90): x, y = (k * 377) % 1000, 380 + (k * 613) % 860; moon(d, x, y, 2 + k % 4, CR)
+        moon(d, 790, 560, 130, (222, 190, 120)); moon(d, 740, 520, 26, (196, 160, 92)); d.polygon([(360, 760), (640, 760), (600, 980), (400, 980)], fill=(196, 60, 52)); d.rounded_rectangle((330, 640, 670, 790), 60, fill=(196, 60, 52)); d.line((360, 980, 300, 1130), fill=CR, width=22); d.line((640, 980, 700, 1130), fill=CR, width=22); d.arc((250, 1070, 750, 1200), 20, 160, fill=CR, width=20); moon(d, 500, 560, 82, (238, 196, 160)); d.arc((430, 480, 570, 600), 180, 360, fill=(230, 230, 235), width=26)
+    def poing(d):
+        rays(d, 500, 860, (206, 44, 40)); d.polygon([(300, 760), (720, 540), (720, 1020), (300, 860)], fill=CR); d.rectangle((210, 750, 310, 870), fill=NO); d.polygon([(330, 870), (430, 910), (400, 1080), (320, 1080)], fill=NO); [d.arc((700 - k * 60, 620 - k * 60, 860 + k * 60, 940 + k * 60), 300, 60, fill=CR, width=20) for k in range(3)]
+    def studio(d):
+        d.polygon([(500, 440), (800, 660), (200, 660)], fill=(150, 60, 50)); d.rectangle((240, 660, 760, 1160), fill=(236, 214, 170)); d.rectangle((430, 900, 570, 1160), fill=(70, 96, 90)); d.rectangle((300, 730, 400, 830), fill=(110, 160, 190)); d.line((150, 1210, 850, 1210), fill=NO, width=10); d.text((500, 1250), "9 m² (balcon compris)", font=ImageFont.truetype(TXT, 54), fill=NO, anchor="mm")
+    def periph(d):
+        for r, c in ((390, (70, 70, 78)), (250, (108, 150, 96))): moon(d, 500, 830, r, c)
+        for k in range(26): a = k * 2 * np.pi / 26; x, y = 500 + 320 * np.cos(a), 830 + 320 * np.sin(a); c = [(210, 60, 50), (240, 240, 235), (60, 110, 180), (240, 190, 60)][k % 4]; t = Image.new("RGBA", (90, 50), (0, 0, 0, 0)); q = ImageDraw.Draw(t); q.rounded_rectangle((4, 4, 86, 46), 14, fill=c); q.rectangle((52, 8, 66, 42), fill=(30, 36, 50)); t = t.rotate(-np.degrees(a) - 90, expand=True); d._image.paste(t, (int(x - t.width / 2), int(y - t.height / 2)), t)
+    def tours(d):
+        for x, h, c in ((90, 560, (206, 212, 220)), (290, 760, (232, 236, 240)), (520, 660, (190, 200, 212)), (730, 820, (222, 226, 232))):
+            d.rectangle((x, 1240 - h, x + 180, 1240), fill=c)
+            for a in range(h // 70 - 1):
+                for b in range(3): d.rectangle((x + 22 + b * 50, 1240 - h + 30 + a * 70, x + 54 + b * 50, 1240 - h + 74 + a * 70), fill=(96, 140, 172))
+        d.rectangle((420, 1170, 600, 1240), fill=(170, 96, 70)); d.polygon([(400, 1170), (510, 1100), (620, 1170)], fill=(120, 58, 44))
+    def trotti(d):
+        d.rectangle((0, 960, W, 1300), fill=(42, 108, 134)); d.line((330, 1010, 690, 1010), fill=NO, width=34); d.line((690, 1010, 610, 560), fill=NO, width=26); d.line((540, 570, 690, 545), fill=(240, 200, 40), width=30); moon(d, 330, 1030, 58, NO); moon(d, 700, 1030, 58, NO)
+        for k in range(6): d.arc((k * 180 - 60, 1010 + (k % 2) * 30, k * 180 + 160, 1120 + (k % 2) * 30), 190, 350, fill=(150, 206, 214), width=16)
+    def parfum(d):
+        rays(d, 500, 800, (72, 168, 190)); d.rounded_rectangle((330, 640, 670, 1150), 40, fill=(240, 226, 170)); d.rectangle((440, 520, 560, 640), fill=(198, 160, 70)); d.rectangle((380, 800, 620, 1010), fill=CR); d.text((500, 870), "EAU DE", font=ImageFont.truetype(SERIF, 52), fill=NO, anchor="mm"); d.text((500, 940), "PORT", font=ImageFont.truetype(SERIF, 76), fill=NO, anchor="mm"); d.ellipse((360, 1050, 560, 1120), fill=(120, 140, 150)); d.polygon([(550, 1085), (630, 1040), (630, 1130)], fill=(120, 140, 150)); moon(d, 400, 1078, 8, NO)
+    def tele(d):
+        d.rounded_rectangle((130, 520, 870, 1080), 40, fill=NO); d.rectangle((170, 560, 830, 1000), fill=(178, 24, 34)); d.rectangle((170, 900, 830, 1000), fill=(246, 210, 40)); d.text((500, 950), "ALERTE : RIEN DE NEUF", font=ImageFont.truetype(BLACK, 46), fill=NO, anchor="mm")
+        for k in range(4): x = 260 + k * 160; moon(d, x, 720, 46, (238, 200, 170)); d.rectangle((x - 60, 776, x + 60, 900), fill=[(40, 60, 100), (70, 70, 76), (30, 90, 80), (110, 50, 70)][k]); moon(d, x, 736, 14, (120, 40, 40))
+        d.line((380, 1080, 320, 1180), fill=NO, width=20); d.line((620, 1080, 680, 1180), fill=NO, width=20)
+    def choco(d):
+        rays(d, 500, 800, (244, 196, 170)); d.rounded_rectangle((180, 640, 820, 1010), 120, fill=(186, 112, 46)); [d.arc((190 + k * 110, 600, 380 + k * 110, 1060), 250, 110, fill=(232, 176, 96), width=22) for k in range(5)]; [d.rounded_rectangle((150, y, 210, y + 70), 20, fill=(62, 32, 20)) for y in (720, 860)]
+    def fromage(d):
+        d.polygon([(160, 1040), (820, 1040), (820, 760), (160, 960)], fill=(244, 196, 72)); d.polygon([(160, 960), (820, 760), (640, 660)], fill=(252, 220, 120)); [moon(d, x, y, r, (214, 156, 40)) for x, y, r in ((340, 990, 30), (520, 940, 48), (700, 900, 36), (640, 1000, 22), (780, 990, 26))]
+        for x in (300, 480, 660): d.line([(x + 26 * np.sin(k * .7), 640 - k * 16) for k in range(14)], fill=(140, 170, 90), width=14)
+    def colis(d):
+        d.rectangle((0, 1080, W, 1260), fill=(90, 92, 98)); d.rounded_rectangle((90, 640, 640, 1060), 26, fill=(248, 200, 40)); d.polygon([(640, 760), (800, 760), (900, 910), (900, 1060), (640, 1060)], fill=(248, 200, 40)); d.polygon([(680, 790), (785, 790), (850, 900), (680, 900)], fill=(60, 80, 104)); [(moon(d, x, 1070, 70, NO), moon(d, x, 1070, 30, (190, 190, 190))) for x in (240, 750)]; [d.line((950, y, 1000, y), fill=CR, width=12) for y in (700, 800, 900)]; d.rectangle((260, 740, 470, 900), fill=(176, 126, 74)); d.rectangle((350, 740, 380, 900), fill=(220, 190, 140))
+    T = [((244, 150, 44), train, "RAIL HEXAGONE", "Le retard,", "toujours à l'heure."), ((250, 206, 60), cone, "MÉTROPOLE ZEN", "Travaux jusqu'en 2041.", "Merci de votre colère."), ((240, 186, 110), pain, "BAGUETTE +", "Le pain par abonnement.", "Croûton en supplément."), ((120, 148, 160), papier, "FORMULAIRE 27-B", "Pour l'obtenir,", "remplissez le formulaire 27-B."),
+         ((176, 140, 84), oeil, "VOISINS CURIEUX", "On vous voit.", "Surtout Monique."), ((22, 26, 58), fusee, "LA RETRAITE", "Un film de science-fiction", "Interdit aux moins de 67 ans"), ((226, 62, 52), poing, "GRÈVE", "Festival national", "du 1er janvier au 31 décembre"), ((132, 186, 190), studio, "BEAU STUDIO", "1 290 € / mois", "Cuisine dans la douche."),
+         ((236, 222, 190), periph, "LE PÉRIPH'", "Le plus grand manège", "gratuit d'Europe."), ((96, 160, 206), tours, "HORIZON HABITAT", "Votre quartier a de l'avenir.", "Sans vous."), ((240, 214, 90), trotti, "TROTTI", "En libre-service.", "Souvent dans le fleuve."), ((52, 146, 172), parfum, "EAU DE PORT", "Sardine, gasoil, pastis.", "Pour elle. Pour lui. Pour tous."),
+         ((236, 236, 240), tele, "INFO 25H/24", "Une rumeur.", "Douze experts."), ((250, 218, 200), choco, "CHOCOLATINE", "Grand référendum du 12 juin", "Le Sud-Ouest a déjà voté."), ((90, 122, 80), fromage, "SALON DU FROMAGE", "340 exposants", "Masque recommandé."), ((66, 110, 170), colis, "COLIS EXPRÈS", "Nous sommes passés.", "Vous étiez là. Tant pis.")]
+    im = Image.new("RGB", (4096, 4096)); gr = noise(64, 200, 3, n=1024)[..., None]
+    for i, (fond, dessin, titre, a, b) in enumerate(T):
+        p = Image.new("RGB", (W, H), fond); d = ImageDraw.Draw(p); d._image = p; dessin(d); sombre = sum(fond) < 330
+        d.rectangle((0, 0, W, 330), fill=fond); d.rectangle((0, 1290, W, H), fill=NO); ink = CR if sombre else NO
+        def t(txt, x, y, size, font, fill):
+            f = ImageFont.truetype(font, size)
+            while d.textlength(txt, font=f) > 900: size -= 4; f = ImageFont.truetype(font, size)
+            d.text((x, y), txt, font=f, fill=fill, anchor="mm")
+        t(titre, 500, 190, 190, BLACK, ink); t(a, 500, 1370, 92, SERIF, CR); t(b, 500, 1465, 78, TXT, (246, 206, 90))
+        c = np.asarray(p.resize((1024, 1024), Image.LANCZOS), np.float32) * (.90 + .14 * gr); im.paste(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8)), ((i % 4) * 1024, (i // 4) * 1024))
     im.save(os.path.join(OUT, "affiches_c.png")); print("texture affiches")
 
 

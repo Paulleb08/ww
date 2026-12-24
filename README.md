@@ -1,6 +1,6 @@
 # HEXAGONE : DE LA LOIRE À LA SEINE
 
-Action-aventure 3D en monde ouvert (Godot 4.3+, GDScript typé strict). Aucun asset externe : modèles, textures, sons et villes sont tous produits par le code du projet (`tools/` pour les modèles et textures, le jeu pour le reste).
+Action-aventure 3D en monde ouvert (Godot 4.3+, GDScript typé strict). Les villes sont bâties à l'échelle 1:1 sur les données ouvertes de l'IGN, les matières viennent de photos libres et les personnages de MakeHuman ; monuments, voitures, mobilier et sons sont produits par le code du projet (`tools/`). Voir *Sources et licences*.
 
 ## Contenu : 3 héros, 5 villes et leurs banlieues, 30 missions, 5 types de boulots, build macOS
 
@@ -8,33 +8,35 @@ Action-aventure 3D en monde ouvert (Godot 4.3+, GDScript typé strict). Aucun as
 - `src/characters/` : corps humain skinné, habillage, animation et ragdoll (`human_body.gd`)
 - `src/player/` : les trois héros (`heroes.gd`), déplacement et tir à pied (`player.gd`) + caméra 3e personne (`camera_rig.gd`)
 - `src/vehicles/` : berline, citadine, SUV et utilitaire à physique lourde (`vehicle.gd`)
-- `src/world/` : carte de France stylisée (`world.gd`), générateur de villes (`city_generator.gd` + `city_data.gd`), îlots de banlieue (`suburbs.gd`), monuments (`landmarks.gd`), cycle jour/nuit et pluie (`day_night.gd`), shaders PBR (`shaders/`)
+- `src/world/` : monde, campagne et autoroutes (`world.gd`), villes réelles (`city_generator.gd` lit `assets/cities/*.bin`, `city_data.gd` pour ce qui est propre au jeu), monuments (`landmarks.gd`, `monument.gd`), cycle jour/nuit et pluie (`day_night.gd`), shaders PBR (`shaders/`)
 - `src/ai/` : conducteurs PNJ (`ai_driver.gd`), passants et agents avec ragdoll (`pedestrian.gd`), gestion du trafic (`traffic.gd`), police et étoiles (`police.gd`)
 - `src/audio/` : radio procédurale (`radio.gd`), moteur (`engine_audio.gd`), bruitages tir, choc, impact et sirène deux-tons (`sfx.gd`)
 - `src/missions/` : histoire et boulots annexes (`mission_data.gd`), déroulement, récompenses et sauvegarde (`missions.gd`)
 - `src/ui/` : HUD (`hud.gd`), radar (`radar.gd`), téléphone (`phone.gd`), changement de personnage (`switcher.gd`), écran titre et menu pause (`game_menu.gd`)
-- `assets/` : modèles et textures générés par `tools/` (Blender en Python)
+- `assets/` : villes, monuments, personnages, modèles et textures préparés par `tools/`
 - `scripts/build_dmg.sh` : auto-test, export et image disque macOS
 
 ## Le monde
 
-Cinq villes et leurs banlieues, reliées par autoroutes (A11, A83, A10, A6, A7, A62-A9), campagne en patchwork, calanques et mer au sud. Panneaux d'entrée de ville, noms de quartiers à l'écran.
+Cinq villes et leurs banlieues à l'échelle réelle (rues, bâtiments, hauteurs, eau, parcs et voies ferrées de la BD TOPO® de l'IGN), rapprochées les unes des autres. Entre elles : parcelles, haies, fermes, villages, éoliennes et autoroutes. Le relief est plat, sauf les buttes de Montmartre, de Fourvière et de la Garde.
 
-| Ville | Géographie | Monuments |
-|---|---|---|
-| **Nantes** | Loire en deux bras autour de l'île, ligne verte au sol | Grand éléphant et nefs, tour LU, Hangar à bananes et anneaux, grues Titan, château des ducs, cathédrale, tour Bretagne |
-| **Paris** | Seine, île de la Cité, immeubles haussmanniens, bouches de métro, kiosques, colonnes Morris | Tour Eiffel, Arc de triomphe, Sacré-Cœur, Louvre, Notre-Dame, tour Montparnasse, Opéra Garnier, Concorde, Invalides, Panthéon, Centre Pompidou, cabaret au moulin rouge, Grande Arche et tours de La Défense |
-| **Bordeaux** | Croissant de la Garonne, entrepôts des Chartrons | Place de la Bourse et miroir d'eau, Girondins, pont Chaban-Delmas, cathédrale, Grosse Cloche, Grand Théâtre, porte Cailhau, Cité du Vin |
-| **Marseille** | Côte, Vieux-Port rempli de voiliers et de pointus | Notre-Dame-de-la-Garde, fort Saint-Jean, Mucem, la Major, Ombrière, Vélodrome, château d'If, tour CMA CGM, palais Longchamp, Cité radieuse |
-| **Lyon** | Presqu'île entre Saône et Rhône, pentes de la Croix-Rousse | Fourvière, cathédrale Saint-Jean, théâtres romains, Bellecour et sa grande roue, Opéra, Confluences, tour Part-Dieu, tour Incity |
+| Ville | Monuments modélisés |
+|---|---|
+| **Nantes** | Château des ducs de Bretagne, cathédrale, Grand Éléphant, grues Titan jaune et grise, anneaux de Buren, tour LU, tour Bretagne |
+| **Paris** | Tour Eiffel, Notre-Dame, Arc de triomphe, Sacré-Cœur, pyramide du Louvre, Opéra Garnier, Panthéon, Invalides, Concorde, Centre Pompidou, moulin de Pigalle, tour Montparnasse |
+| **Bordeaux** | Cathédrale et tour Pey-Berland, Grosse Cloche, porte Cailhau, Grand Théâtre, Girondins, Trois Grâces et miroir d'eau, Cité du Vin, pont Chaban-Delmas |
+| **Marseille** | Notre-Dame-de-la-Garde, la Major, Mucem, Vieux-Port et Ombrière, Vélodrome, palais Longchamp, tour CMA CGM |
+| **Lyon** | Fourvière, cathédrale Saint-Jean, théâtre antique, Bellecour et sa grande roue, Opéra, tour Part-Dieu, tour Incity, Confluences |
 
-| Banlieue | Quartiers | Repères |
+| Banlieue | Zone réelle | Repères |
 |---|---|---|
-| **Nantes Nord** | Pavillons d'Orvault et de La Chapelle-sur-Erdre, cité des Genêts, zone commerciale | Lotissement des Ajoncs (Loïc), stade |
-| **Seine-Saint-Denis** | Barres et tours de La Courneuve, Bobigny, Stains, faubourg de Saint-Denis, pavillons d'Aulnay | Cité des Tilleuls (Moussa), Stade de France, basilique |
-| **Bordeaux Ouest** | Pavillons à piscine de Mérignac et Pessac, cité des Pins | Zone commerciale |
-| **Quartiers Nord** | Grands ensembles, L'Estaque, pavillons de Saint-Joseph, bassins du port | Cité des Cigales (Yanis), grues du port |
-| **Lyon Est** | Vaulx-en-Velin, Vénissieux, pavillons de Bron, Décines | Cité du Mas, grand stade |
+| **Nantes Nord** | D'Orvault à l'Erdre et à la Beaujoire | Stade de la Beaujoire, lotissement des Ajoncs (Loïc) |
+| **Seine-Saint-Denis** | Saint-Denis et La Courneuve | Stade de France, basilique, cité des Tilleuls (Moussa) |
+| **Bordeaux Ouest** | Mérignac | Zone commerciale avec mairie |
+| **Quartiers Nord** | Marseille 15e | Cité des Cigales (Yanis) |
+| **Lyon Est** | Vaulx-en-Velin | Cité du Mas |
+
+**Satire** : slogans aux entrées de ville, panneaux d'autoroute, affiches, enseignes parodiques et flashs info des quatre radios. Aucune marque réelle.
 
 Dans les cités : barres et tours à loggias, linge, paraboles, halls, city-stades, aires de jeux, parkings, et des habitants qui discutent au pied des immeubles. Les noms des cités et du lotissement sont inventés.
 
@@ -55,7 +57,7 @@ Rues à feux synchronisés (cycle de 30 s), trottoirs, lampadaires au sodium, ar
 
   Les voitures de patrouille (gyrophare, sirène) arrivent hors champ, prennent le joueur en chasse et déposent deux agents. Pour semer la police, sortez de la zone de recherche (40 m + 30 m par étoile autour de la dernière position connue), puis restez hors de vue 6 s + 2 s par étoile. Le joueur arrêté (« INTERPELLÉ ») ou tué (« HOSPITALISÉ ») réapparaît au départ de la ville, avis de recherche levé.
 - **Santé** : 100 PV ; le gilet absorbe jusqu'à 70 % des dégâts.
-- **Radio** (X en voiture) : Loire FM (électro-pop), Radio Seine (jazz manouche), Garonne Rock, Massilia Hip-Hop, puis coupé. Une station au hasard s'allume en montant dans une voiture.
+- **Radio** (X en voiture) : Loire FM (électro-pop), Radio Seine (jazz manouche), Garonne Rock, Massilia Hip-Hop, puis coupé. Flash info satirique en sous-titre, hors mission. Une station au hasard s'allume en montant dans une voiture.
 
 ## Histoire et missions
 
@@ -114,7 +116,7 @@ Une mission échoue si le héros meurt ou est arrêté, si le véhicule de missi
 
 ## Télécharger (Mac Apple Silicon)
 
-[`Hexagone_GTA.dmg`](Hexagone_GTA.dmg) (105 Mo) : l'ouvrir et glisser Hexagone sur Applications (voir *Installation sur Mac* ci-dessous).
+[`Hexagone_GTA.dmg`](Hexagone_GTA.dmg) (440 Mo) : l'ouvrir et glisser Hexagone sur Applications (voir *Installation sur Mac* ci-dessous).
 
 ## Build macOS (.dmg)
 
@@ -179,7 +181,21 @@ Touches de debug : **F6** pluie on/off, **F7** +1 heure, **F8** téléportation 
 - **Véhicule** : 1 450 kg, propulsion, boîte auto 5 rapports avec coupure de couple et vibration au passage, direction qui se durcit avec la vitesse, adhérence `grip` (1.0 sur sec, 0.65 sur mouillé, pilotée par la météo). Dégâts localisés : carrosserie enfoncée au point d'impact, choc avant = perte de puissance et fumée, choc latéral violent ou balle dans une roue = crevaison.
 - **Couches de collision** : 1 = monde et joueur, 2 = véhicules, 4 = passants, 8 = ragdolls. Les passants ne bloquent pas les voitures : un choc est détecté par proximité dans la boîte locale du véhicule.
 - **Rendu réaliste** : ciel procédural (soleil, lune, étoiles, nuages), tonemapping ACES, SSAO + SSIL, SSR, brouillard volumétrique, profondeur de champ lointaine. Menu pause → **Graphismes** : Bas (FSR 0,75, sans SSAO/SSR), Moyen, Élevé (défaut, + SSIL et profondeur de champ), Ultra (+ SDFGI, illumination globale temps réel, coûteux).
-- **Modèles** (`tools/*.py`, Blender en module Python : `pip install bpy scikit-image scipy pillow`) : `cars.py` (4 voitures, ~20 000 triangles chacune avec habitacle, optiques et roues, plus une version lointaine), `people.py` (homme et femme skinnés, coiffures et tenues), `props.py` (mobilier urbain, balcons, corniches, encadrements, lucarnes, arbres), `textures.py` (18 matières avec relief, occlusion et rugosité, enseignes et affiches). Relancer un générateur n'est utile que pour modifier ses modèles.
-- **Façades** : baies creusées et pièces visibles derrière les vitres calculées dans `facade.gdshader` ; encadrements, garde-corps et portes sont de vrais modèles, affichés de près seulement.
-- **Coût d'affichage** : 5 à 9 millions de triangles et 2 000 à 3 700 appels de dessin par image dans Paris, ombres comprises. Si le Mac peine, baisser Graphismes dans le menu pause.
+- **Modèles** (`tools/*.py`, Blender en module Python : `pip install bpy scikit-image scipy pillow`) : `cars.py` (4 voitures, ~20 000 triangles chacune avec habitacle, optiques et roues, plus une version lointaine), `props.py` (mobilier urbain, balcons, corniches, encadrements, lucarnes, arbres), `textures.py` (matières calculées, enseignes et affiches). Sans Blender (`pip install numpy scipy shapely pillow requests mapbox_earcut fast_simplification pyproj matplotlib`) : `monuments.py assets/monuments [noms]` (monuments et campagne), `statues.py` et `people.py` (données MakeHuman à fournir : statues, 26 personnages), `photos.py` (matières ambientCG), `cities_fetch.py` puis `cities.py` (téléchargement et préparation des villes ; positions des monuments dans `cities_landmarks.py`). Relancer un générateur n'est utile que pour modifier ses modèles.
+- **Façades** : murs et sols en matières photo projetées en mètres (`murs.gdshader`, `sols.gdshader`) ; encadrements, garde-corps et portes sont de vrais modèles, affichés de près seulement.
+- **Coût d'affichage** : 1 à 7 millions de triangles, jusqu'à 3 800 appels de dessin et environ 1 Go de mémoire vidéo par image, ombres comprises. Si le Mac peine, baisser Graphismes dans le menu pause.
 - **Audio** : tout est synthétisé au lancement (`AudioStreamGenerator` pour la radio et le moteur, `AudioStreamWAV` pour les bruitages).
+
+## Sources et licences
+
+- **Villes** : BD TOPO® © IGN, [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), via la Géoplateforme (extraits simplifiés et adaptés au jeu).
+- **Matières photo** : [ambientCG](https://ambientcg.com), CC0.
+- **Corps, visages, peaux, statues** : [MakeHuman](http://www.makehumancommunity.org), CC0.
+- **Vêtements et coiffures de la communauté MakeHuman** ([paquets](https://static.makehumancommunity.org/assets/assetpacks.html)), adaptés (simplifiés, recolorés) :
+  - [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) : Elvaerwyn (casquette, sweat à capuche, chemises, pantalon, coiffures, ballerines), Mindfront (bonnet, pulls, casquette de patrouille, gilet tactique), punkduck (jean homme) ;
+  - [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) : punkduck (jean femme, tennis) ;
+  - CC BY : culturalibre (baskets) ;
+  - CC0 : MRT, Namuhekam, MrGreaterThan, Cortu Johnstone, janexx.
+- **Moteur** : [Godot Engine](https://godotengine.org/license), MIT.
+
+Les monuments sont des interprétations modélisées pour ce projet. Œuvre de fiction : personnages, entreprises et enseignes sont inventés.

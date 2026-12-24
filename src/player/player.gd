@@ -51,6 +51,7 @@ var _kits: Dictionary = {} # héros -> armes et gilet au moment où on l'a quitt
 
 func _ready() -> void:
 	add_to_group(&"player")
+	add_to_group(&"needs_ground")
 	collision_mask = 1 | 2 | 4 # décor, véhicules, passants
 	floor_max_angle = deg_to_rad(60.0) # monte les bordures de trottoir (15 cm) sans saut
 	_shape = CollisionShape3D.new()

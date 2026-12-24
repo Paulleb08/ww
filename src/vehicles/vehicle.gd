@@ -114,6 +114,9 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	freeze = not World.solid(global_position) # garée dans un quartier déchargé : elle attend
+	if freeze:
+		return
 	var throttle := 0.0
 	var brake_input := 0.0
 	var steer_input := 0.0

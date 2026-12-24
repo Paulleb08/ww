@@ -17,8 +17,46 @@ const STATIONS: Array[Dictionary] = [
 		"kick": "x.....x...x.....", "snare": "....x.......x...", "hat": "x.x.x.xxx.x.x.x.", "bass": "x.....x...x.....", "wave": 0, "density": 0.3, "drive": 0.3},
 ]
 
+## Flash info de chaque station, lu à l'écran entre deux missions quand on roule.
+const NEWS: Array[Array] = [
+	["Trafic : le périphérique nantais est fluide. Un expert parle d'erreur de mesure.",
+		"Météo : crachin. Demain, crachin. Week-end : éclaircies entre deux crachins.",
+		"L'éléphant mécanique a doublé un tramway. Le tramway a porté réclamation.",
+		"Pain au chocolat ou chocolatine ? Le Sénat crée une commission, budget : quarante millions.",
+		"Nantes est-elle en Bretagne ? Le débat entre dans sa quatre-vingt-deuxième année.",
+		"Un Orvaltais klaxonne un dimanche : le conseil de quartier se réunit en urgence.",
+		"La vignette Air-Pur 7 arrive : seules les brouettes électriques entreront en ville.",
+		"La Beaujoire affiche complet : trente-cinq mille supporters, trente-cinq mille sélectionneurs.",
+		"La grue jaune est jalouse de la grue grise. À moins que ce soit l'inverse."],
+	["Un deux-pièces de neuf mètres carrés vendu un million. L'annonce précisait « volumes généreux ».",
+		"Grève surprise annoncée pour jeudi. Les syndicats regrettent la fuite de la surprise.",
+		"Un touriste a souri dans le métro. Il a été pris en charge.",
+		"Le café en terrasse passe à neuf euros. Le verre d'eau reste gratuit, sur dossier.",
+		"Travaux : la rue sera rouverte dès qu'on aura retrouvé pourquoi elle était fermée.",
+		"Ascenseur en panne aux Tilleuls : le bailleur promet un technicien avant 2031.",
+		"Paris a élu la meilleure baguette. Elle sera exposée ; il est interdit de la manger.",
+		"Le Grand Paris sera livré à l'heure. L'heure reste à déterminer."],
+	["Prix du mètre carré : Bordeaux dépasse Paris, Paris réplique et ferme une piste cyclable.",
+		"La rocade fête ses quinze kilomètres de bouchon. Gâteau distribué sur la bande d'arrêt.",
+		"Un vigneron classe son vin « grand cru modeste ». Rupture de stock.",
+		"Une trottinette retrouvée correctement garée. La police scientifique est sur place.",
+		"Mérignac inaugure un rond-point au milieu d'un rond-point. Comptez deux tours.",
+		"Le miroir d'eau est vide : il réfléchit, dit la mairie.",
+		"Un Parisien installé depuis six mois se dit « vraiment bordelais ». Prudence.",
+		"Zone commerciale : un nouveau magasin de canapés ouvre en face du magasin de canapés."],
+	["Vieux-Port : une sardine bloque l'entrée. Cette fois, on a des photos.",
+		"Mistral à cent dix : la mairie parle d'une petite brise, té.",
+		"Un automobiliste a mis son clignotant boulevard Michelet. Il venait de Suisse.",
+		"Le stade est plein, l'équipe a perdu, c'est la faute de l'arbitre, bonne soirée.",
+		"Le bus 33 est passé deux fois aujourd'hui. Fête improvisée aux Cigales.",
+		"Double file : la troisième file demande à être reconnue.",
+		"Sondage : quatre-vingt-dix-neuf pour cent des Marseillais jugent les sondages exagérés.",
+		"Lyon ouvre une bouillabaisserie. Le quai d'Orsay appelle au calme."],
+]
+
 var station: int = -1 # -1 = éteinte
 
+var _news: int = 0
 var _playback: AudioStreamGeneratorPlayback
 var _st: Dictionary
 var _step_len: float = 0.0
@@ -74,6 +112,13 @@ func tune(index: int) -> void:
 
 func station_name() -> String:
 	return "Radio éteinte" if station < 0 else "%s · %s" % [STATIONS[station]["name"], STATIONS[station]["genre"]]
+
+
+## Une nouvelle au hasard, jamais deux fois la même d'affilée.
+func news() -> String:
+	var lines: Array = NEWS[station]
+	_news = (_news + randi_range(1, lines.size() - 1)) % lines.size()
+	return lines[_news]
 
 
 func _process(_delta: float) -> void:

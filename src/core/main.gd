@@ -41,6 +41,7 @@ func _ready() -> void:
 	police.busted.connect(_on_player_down.bind("INTERPELLÉ"))
 	var spawn := _home(player.hero)
 	player.global_position = spawn
+	world.load_now(spawn, true)
 	_safe_position = spawn
 	rig.set_target(player)
 	for i: int in Heroes.LIST.size():
@@ -48,7 +49,7 @@ func _ready() -> void:
 		car.paint = Heroes.LIST[i]["car"]["paint"]
 		car.kind = Heroes.LIST[i]["car"]["kind"]
 		add_child(car)
-		car.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), _home(i) + Vector3(10.0, 0.6, 3.0)) # voie de droite, vers l'est
+		car.global_transform = _pose(i).translated_local(Vector3(-1.8, 0.6, 9.0)) # voie de droite, un peu plus loin
 	missions = Missions.new()
 	missions.world = world
 	missions.player = player
@@ -87,12 +88,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		teleport(world.cities[_city_index].spawn_point())
 
 
-func _home(h: int) -> Vector3:
+func _pose(h: int) -> Transform3D:
 	var home: Array = Heroes.LIST[h]["home"]
-	return world.cities[home[0]].street_point(home[1])
+	return world.cities[home[0]].street_pose(home[1])
+
+
+func _home(h: int) -> Vector3:
+	return _pose(h).origin
 
 
 func teleport(pos: Vector3) -> void:
+	world.load_now(pos, true)
 	var v := player.vehicle
 	if v != null:
 		v.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), pos + Vector3.UP * 0.6)
@@ -123,12 +129,16 @@ func _on_player_down(message: String) -> void:
 	missions.money -= fee
 	hud.banner(message, 4.0, ("Mission échouée   " if failed else "") + ("-%d €" % fee if fee > 0 else ""))
 	var i := world.city_index_at(player.global_position)
-	player.revive(world.cities[maxi(i, 0)].spawn_point())
+	var bed := world.cities[maxi(i, 0)].spawn_point()
+	world.load_now(bed, true)
+	player.revive(bed)
 	_safe_position = player.global_position
 
 
 func _physics_process(_delta: float) -> void:
 	var body: Node3D = player.vehicle if player.vehicle != null else player
+	if not World.solid(body.global_position): # plus vite que le chargement
+		world.load_now(body.global_position)
 	var y := body.global_position.y
 	if y > -0.5 and (player.vehicle != null or player.is_on_floor()):
 		_safe_position = body.global_position

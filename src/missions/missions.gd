@@ -274,7 +274,8 @@ func _next_step() -> void:
 			mission_car.paint = step["paint"]
 			mission_car.kind = step.get("kind", &"berline")
 			get_parent().add_child(mission_car)
-			mission_car.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), resolve_step(step["at"]) + Vector3.UP * 0.6)
+			mission_car.global_transform = pose_step(step["at"]).translated_local(Vector3(-1.6, 0.6, 0.0)) # voie de droite
+			mission_car.add_to_group(&"needs_ground")
 			_spawned.append(mission_car)
 		"goto", "deliver":
 			goal = resolve_step(step["at"])
@@ -295,10 +296,14 @@ func _next_step() -> void:
 				police.alert(int(step["stars"]))
 
 
-## Position d'une étape : ville "in" si précisée, sinon celle de la mission.
-func resolve_step(local: Vector2) -> Vector3:
+## Rue d'une étape : ville "in" si précisée, sinon celle de la mission.
+func pose_step(local: Vector2) -> Transform3D:
 	var c := world.cities[int(step["in"])] if step.has("in") else _city
-	return c.street_point(local)
+	return c.street_pose(local)
+
+
+func resolve_step(local: Vector2) -> Vector3:
+	return pose_step(local).origin
 
 
 func _succeed() -> void:
@@ -358,20 +363,16 @@ func _spawn_gang(at: Vector3, count: int) -> void:
 		ped.city = _city
 		get_parent().add_child(ped)
 		var a := TAU * i / count
-		ped.global_position = at + Vector3(cos(a) * 5.0, 0.3, sin(a) * 2.5) # sur la chaussée, de part et d'autre
+		ped.global_position = at + Vector3(cos(a) * 2.5, 0.3, sin(a) * 2.5)
+		ped.go_home()
 		targets.append(ped)
 		_spawned.append(ped)
 
 
 func _spawn_runner(local: Vector2, speed: float) -> void:
 	var c := world.cities[int(step["in"])] if step.has("in") else _city
-	var n := c.nearest_node(local)
-	var heading := Vector2i(1, 0)
-	for d: Vector2i in CityGenerator.DIRS:
-		if c.can_drive(n, n + d):
-			heading = d
-			break
-	var car := traffic.spawn_car(c, n, heading, Color(0.55, 0.05, 0.05), AIDriver.Mode.CRUISE)
+	var car := traffic.spawn_car(c, c.nearest_leg(local), 6.0, Color(0.55, 0.05, 0.05), AIDriver.Mode.CRUISE)
+	car.add_to_group(&"needs_ground")
 	car.ai.cruise_speed = speed
 	car.ai.reckless = true
 	targets.append(car)

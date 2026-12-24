@@ -9,12 +9,12 @@ extends Node
 ## Partagé avec les lumières créées après coup (phares des véhicules spawnés plus tard).
 static var lights_on: bool = false
 
-const DAY_TOP := Color(0.33, 0.43, 0.58)
-const DAY_HORIZON := Color(0.68, 0.68, 0.66)
-const DUSK_TOP := Color(0.30, 0.34, 0.46)
-const DUSK_HORIZON := Color(0.84, 0.62, 0.46)
+const DAY_TOP := Color(0.20, 0.35, 0.60)
+const DAY_HORIZON := Color(0.62, 0.68, 0.74)
+const DUSK_TOP := Color(0.25, 0.33, 0.52)
+const DUSK_HORIZON := Color(0.80, 0.64, 0.52)
 const NIGHT_TOP := Color(0.03, 0.035, 0.065)
-const NIGHT_HORIZON := Color(0.15, 0.11, 0.08) # halo orangé de l'éclairage au sodium
+const NIGHT_HORIZON := Color(0.10, 0.085, 0.09) # halo orangé de l'éclairage au sodium
 const RAIN_SKY := Color(0.36, 0.38, 0.41)
 const WET_GRIP: float = 0.65
 const QUALITY_NAMES: Array[String] = ["Bas", "Moyen", "Élevé", "Ultra"]
@@ -61,7 +61,7 @@ func _ready() -> void:
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR # teinte du ciel calculée dans _apply : stable quel que soit le pilote
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 1.02
+	_env.tonemap_exposure = 0.62
 	_env.sdfgi_cascades = 4 # Ultra : rebonds de lumière entre façades et chaussée
 	_env.sdfgi_min_cell_size = 0.4
 	_env.sdfgi_use_occlusion = true
@@ -83,7 +83,6 @@ func _ready() -> void:
 	_env.fog_aerial_perspective = 0.35
 	_env.volumetric_fog_anisotropy = 0.6 # puits de lumière dans l'axe du soleil
 	_env.volumetric_fog_length = 200.0
-	_env.volumetric_fog_ambient_inject = 0.2
 	_attributes = CameraAttributesPractical.new()
 	_attributes.dof_blur_far_distance = 600.0
 	_attributes.dof_blur_far_transition = 600.0
@@ -94,8 +93,9 @@ func _ready() -> void:
 	add_child(world_env)
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = true
-	_sun.shadow_blur = 1.5
-	_sun.light_angular_distance = 0.5 # pénombre douce
+	_sun.shadow_blur = 1.2
+	_sun.shadow_bias = 0.06
+	_sun.shadow_normal_bias = 2.6 # sans lui, l'acné d'ombre moucheté le sol
 	add_child(_sun)
 	set_quality(quality)
 	_build_rain()
@@ -160,7 +160,7 @@ func _apply(force: bool) -> void:
 	_sky.set_shader_parameter(&"horizon_color", horizon)
 	_sky.set_shader_parameter(&"ground_color", horizon * 0.55)
 	_sky.set_shader_parameter(&"cloud_shadow", horizon.lerp(Color(0.32, 0.33, 0.36), 0.5) * lerpf(1.0, 0.6, overcast))
-	_sky.set_shader_parameter(&"cloud_light", Color(1.0, 0.95, 0.86).lerp(Color(1.0, 0.62, 0.38), dusk))
+	_sky.set_shader_parameter(&"cloud_light", Color(1.0, 0.95, 0.86).lerp(Color(1.0, 0.70, 0.50), dusk) * lerpf(1.0, 0.5, overcast))
 	_sky.set_shader_parameter(&"coverage", lerpf(0.38, 0.95, overcast))
 	_sky.set_shader_parameter(&"night", night)
 	_sky.set_shader_parameter(&"time", _time)
@@ -168,14 +168,15 @@ func _apply(force: bool) -> void:
 	var daylight := s > -0.08 # sinon la même lumière joue la lune, à l'opposé
 	var elevation := asin(clampf(absf(s), 0.0, 1.0))
 	_sun.rotation = Vector3(-maxf(elevation, 0.06), hour / 24.0 * TAU + (0.0 if daylight else PI), 0.0)
-	_sun.light_color = Color(1.0, 0.94, 0.84).lerp(Color(1.0, 0.64, 0.42), dusk) if daylight else Color(0.55, 0.63, 0.85)
-	_sun.light_energy = (lerpf(0.3, 1.6, smoothstep(-0.08, 0.35, s)) if daylight else 0.22) * (1.0 - 0.65 * overcast)
-	_env.ambient_light_color = top.lerp(horizon, 0.5).lerp(Color(0.3, 0.24, 0.17), night * 0.6) # halo sodium diffus la nuit
-	_env.ambient_light_energy = lerpf(1.75, 3.2, night) * (1.0 - 0.25 * overcast)
+	_sun.light_color = Color(1.0, 0.94, 0.84).lerp(Color(1.0, 0.72, 0.52), dusk) if daylight else Color(0.55, 0.63, 0.85)
+	_sun.light_energy = (lerpf(0.3, 2.7, smoothstep(-0.08, 0.35, s)) if daylight else 0.36) * (1.0 - 0.65 * overcast)
+	_env.ambient_light_color = top.lerp(horizon, 0.72).lerp(Color(0.72, 0.69, 0.63), 0.55 * (1.0 - night)).lerp(Color(0.3, 0.24, 0.17), night * 0.6) # halo sodium diffus la nuit
+	_env.ambient_light_energy = lerpf(1.9, 5.2, night) * (1.0 - 0.25 * overcast)
 	_env.fog_light_color = horizon
 	_env.fog_density = 0.0007 + 0.0045 * overcast
 	_env.volumetric_fog_albedo = Color(0.9, 0.9, 0.9)
 	_env.volumetric_fog_density = (0.0015 + 0.008 * overcast) * lerpf(1.0, 0.6, night) # légère brume, dense sous la pluie
+	_env.volumetric_fog_ambient_inject = lerpf(0.2, 0.03, night) # l'ambiance de nuit, forte, blanchirait la brume
 	_env.glow_intensity = lerpf(0.5, 1.1, night)
 	RenderingServer.global_shader_parameter_set(&"night", night)
 	RenderingServer.global_shader_parameter_set(&"wetness", wetness)

@@ -1,5 +1,5 @@
 class_name ProcMesh
-## Primitives procédurales partagées : aucun asset externe n'est chargé par le projet.
+## Primitives procédurales partagées.
 
 
 static func material(color: Color, roughness: float, metallic: float = 0.0, emission: float = 0.0) -> StandardMaterial3D:

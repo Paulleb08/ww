@@ -1,4 +1,4 @@
-"""Outils communs aux générateurs Blender (module Python `bpy`). Aucun asset externe : tout est calculé ici.
+"""Outils communs aux générateurs Blender (module Python `bpy`). Mobilier et voitures sont entièrement calculés ici.
 Repère : Blender Z en haut, avant = -Y ; l'export glTF donne Godot Y en haut, avant = +Z, gauche = +X."""
 import math, os, sys
 import bpy, bmesh

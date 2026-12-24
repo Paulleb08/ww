@@ -96,7 +96,7 @@ func place(h: int, at: Vector3) -> void:
 		ped.city = hud.world.cities[ci]
 	hud.player.get_parent().add_child(ped)
 	ped.global_position = at + Vector3.UP * 0.05
-	ped._rehome()
+	ped.go_home()
 	others[h] = ped
 
 
@@ -114,6 +114,7 @@ func switch_to(h: int) -> void:
 		to = hud.world.cities[haunt[0]].street_point(haunt[1])
 		line = haunt[2]
 		_cars[h] = null
+	hud.world.preview = to # le quartier d'arrivée se charge pendant le survol
 	var from := p.global_position
 	var eye := get_viewport().get_camera_3d()
 	_cam.fov = eye.fov
@@ -137,6 +138,7 @@ func switch_to(h: int) -> void:
 		for i: int in range(STEPS.size() - 1, -1, -1):
 			await _hover(to, STEPS[i] * 1.12, 1.0 / 1.12)
 	p.rig.camera.make_current()
+	hud.world.preview = Vector3.INF
 	p.frozen = false
 	busy = false
 	hud.toast("%s — %s" % [Heroes.LIST[h]["full"], hud.world.zone_name(p.global_position)], 3.0)
@@ -164,6 +166,7 @@ func _swap(h: int, from: Vector3, to: Vector3) -> void:
 	if is_instance_valid(others[h]):
 		others[h].queue_free()
 	others[h] = null
+	hud.world.load_now(to)
 	p.become(h)
 	place(old, from)
 	p.global_position = to

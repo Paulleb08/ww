@@ -1,24 +1,23 @@
 class_name AIDriver
 extends Node
 ## Pilote PNJ d'un Vehicle, via les mêmes commandes que le joueur (gaz, frein, direction, frein à main).
-## CRUISE : suit la grille des rues sur la voie de droite, tourne aux carrefours, respecte les feux,
-##          freine derrière un obstacle (voiture, piéton, joueur).
-## CHASE  : poursuite de `target` (police) : ligne droite si elle est en vue, sinon de carrefour en
-##          carrefour vers elle ; brûle les feux et percute sans hésiter.
+## CRUISE : suit les vraies rues sur la voie de droite, sens uniques compris, tourne aux carrefours,
+##          respecte les feux, freine derrière un obstacle (voiture, piéton, joueur).
+## CHASE  : poursuite de `target` (police) : ligne droite si elle est en vue, sinon par l'itinéraire
+##          le plus court ; brûle les feux et percute sans hésiter.
 ## STOP   : immobilisé au frein à main.
 
 enum Mode { CRUISE, CHASE, STOP }
 
 const CRUISE_SPEED: float = 12.5 # 45 km/h
-const TURN_SPEED: float = 6.0
+const GRIP: float = 3.2 # m/s² d'accélération latérale acceptés en virage
 const CHASE_SPEED: float = 32.0
 const DECEL: float = 3.5 # m/s² visés pour s'arrêter en douceur
 
 var mode: Mode = Mode.CRUISE
 var world: World
 var city: CityGenerator
-var node: Vector2i # carrefour visé
-var heading: Vector2i # sens de circulation sur la grille
+var leg: int = -1 # voie suivie (voir CityGenerator)
 var target: Node3D
 var throttle: float = 0.0
 var brake: float = 0.0
@@ -29,32 +28,55 @@ var reckless: bool = false # fuyard de mission : brûle les feux
 var stuck_time: float = 0.0 # cumul d'immobilisation non voulue (la circulation recycle les épaves)
 
 var _car: Vehicle
-var _planned: Vector2i
+var _next: int = -1 # voie prise au prochain carrefour (-1 : la rue sort de la carte)
+var _path: Curve2D # voie suivie puis courbe de raccord vers la suivante
+var _stop: float = 0.0 # abscisse de la ligne d'arrêt
+var _route := PackedVector2Array() # poursuite
+var _route_time: float = 0.0
 var _reverse_time: float = 0.0
 var _stall: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
 
-## Prochain sens au carrefour n : tout droit, droite ou gauche au hasard parmi les tronçons praticables,
-## demi-tour en dernier recours.
-static func pick_heading(c: CityGenerator, n: Vector2i, h: Vector2i, roll: float) -> Vector2i:
-	var right := Vector2i(-h.y, h.x)
-	var options: Array[Vector2i] = []
-	for d: Vector2i in [h, h, right, -right]: # tout droit deux fois plus probable
-		if c.can_drive(n, n + d):
-			options.append(d)
-	if options.is_empty():
-		return -h
-	return options[mini(int(roll * options.size()), options.size() - 1)]
+## Voie suivante au hasard, tout droit deux fois plus probable ; demi-tour en dernier recours, -1 si la rue sort de la carte.
+static func pick_leg(c: CityGenerator, from: int, roll: float) -> int:
+	var line := c.lane(from).get_baked_points()
+	var d := (line[-1] - line[-2]).normalized()
+	var options := PackedInt32Array()
+	var back := -1
+	for l: int in c.legs_out(c.leg_to(from)):
+		if l >> 1 == from >> 1:
+			back = l
+			continue
+		options.append(l)
+		var out := c.lane(l).get_baked_points()
+		if (out[1] - out[0]).normalized().dot(d) > 0.8:
+			options.append(l)
+	return back if options.is_empty() else options[mini(int(roll * options.size()), options.size() - 1)]
 
 
 func _ready() -> void:
 	_car = get_parent() as Vehicle
 	_car.ai = self
 	_rng.randomize()
-	_planned = heading
 	if city != null and mode == Mode.CRUISE:
-		_planned = pick_heading(city, node, heading, _rng.randf())
+		_follow(leg)
+
+
+func _follow(l: int) -> void:
+	leg = l
+	_next = pick_leg(city, l, _rng.randf())
+	var lane := city.lane(l)
+	_stop = lane.get_baked_length() - 2.0
+	if _next < 0:
+		_path = lane
+		return
+	_path = lane.duplicate() as Curve2D
+	var a := lane.get_baked_points()
+	var b := city.lane(_next).get_baked_points()
+	var reach := a[-1].distance_to(b[0]) * 0.45
+	_path.set_point_out(_path.point_count - 1, (a[-1] - a[-2]).normalized() * reach)
+	_path.add_point(b[0], (b[0] - b[1]).normalized() * reach)
 
 
 ## Reprend la circulation normale depuis la position actuelle (fin de poursuite).
@@ -62,9 +84,7 @@ func resume_cruise() -> void:
 	mode = Mode.CRUISE
 	var l := city.to_local(_car.global_position)
 	var f := _car.global_basis.z
-	heading = Vector2i(signi(roundi(f.x)), 0) if absf(f.x) > absf(f.z) else Vector2i(0, signi(roundi(f.z)))
-	node = city.nearest_node(Vector2(l.x, l.z))
-	_planned = heading
+	_follow(city.nearest_leg(Vector2(l.x, l.z), Vector2(f.x, f.z)))
 
 
 func _exit_tree() -> void:
@@ -77,7 +97,7 @@ func _physics_process(delta: float) -> void:
 	if mode == Mode.STOP or (mode == Mode.CHASE and not is_instance_valid(target)):
 		_hold()
 		return
-	if mode == Mode.CRUISE and city == null:
+	if mode == Mode.CRUISE and _path == null:
 		_hold()
 		return
 	var r := _cruise() if mode == Mode.CRUISE else _chase()
@@ -120,27 +140,33 @@ func _hold() -> void:
 func _cruise() -> Array:
 	var p3 := city.to_local(_car.global_position)
 	var p := Vector2(p3.x, p3.z)
-	var hv := Vector2(heading)
-	var center := city.node_point(node)
-	var to_node := (center - p).dot(hv)
-	if to_node < city.street * 0.25:
-		heading = _planned
-		node += heading
-		_planned = pick_heading(city, node, heading, _rng.randf())
-		hv = Vector2(heading)
-		center = city.node_point(node)
-		to_node = (center - p).dot(hv)
-	var lane := Vector2(-hv.y, hv.x) * city.street * 0.25 # voie de droite
-	var aim := center + lane
+	var at := _path.get_closest_offset(p)
+	var end := _path.get_baked_length()
+	if at > end - 1.0:
+		if _next < 0: # bout de la carte : la circulation la recyclera
+			stuck_time = INF
+			return [_car.global_position + _car.global_basis.z * 5.0, 0.0]
+		_follow(_next)
+		at = _path.get_closest_offset(p)
+		end = _path.get_baked_length()
+	var speed := maxf(_car.forward_speed(), 0.0)
+	var aim := _path.sample_baked(at + 4.0 + speed * 0.55)
 	var desired := cruise_speed
-	if _planned != heading:
-		desired = minf(desired, TURN_SPEED + maxf(to_node - 10.0, 0.0) * 0.5)
-	if city.has_traffic_light(node) and not reckless:
-		var state := World.signal_state(0 if heading.x != 0 else 1, world.signal_time)
-		var stop_at := to_node - (city.street * 0.5 + 2.5) # distance à la ligne d'arrêt
-		var engaged := stop_at < -3.0 or (state == World.Light.AMBER and stop_at < 5.0) # déjà dans le carrefour
+	for ahead: float in [2.0, 8.0, 16.0, 26.0]: # ralentit avant les virages, selon leur rayon
+		if at + ahead + 4.0 > end:
+			break
+		var a := _path.sample_baked(at + ahead)
+		var b := _path.sample_baked(at + ahead + 4.0)
+		var c := _path.sample_baked(at + ahead + 8.0)
+		var turn := absf((b - a).angle_to(c - b))
+		desired = minf(desired, sqrt(GRIP * 4.0 / maxf(turn, 0.02) + 2.0 * DECEL * ahead))
+	if city.has_traffic_light(city.leg_to(leg)) and not reckless and _stop > 6.0:
+		var line := _path.sample_baked(_stop) - _path.sample_baked(_stop - 2.0)
+		var state := World.signal_state(0 if absf(line.x) > absf(line.y) else 1, world.signal_time)
+		var gap := _stop - at - 2.2 # du pare-chocs à la ligne d'arrêt
+		var engaged := gap < -2.5 or (state == World.Light.AMBER and gap < 5.0) # déjà dans le carrefour
 		if state != World.Light.GREEN and not engaged:
-			desired = minf(desired, sqrt(2.0 * DECEL * maxf(stop_at - 1.0, 0.0)))
+			desired = minf(desired, sqrt(2.0 * DECEL * maxf(gap - 0.5, 0.0)))
 	return [city.to_global(Vector3(aim.x, 0.0, aim.y)), desired]
 
 
@@ -149,21 +175,27 @@ func _chase() -> Array:
 	var me := _car.global_position
 	var dist := me.distance_to(tp)
 	var aim := tp
-	var corner := INF # distance au prochain virage de l'itinéraire
-	var a3 := Vector3.ZERO if city == null else city.to_local(me)
-	var b3 := Vector3.ZERO if city == null else city.to_local(tp)
-	if city != null and (dist > 70.0 or not _clear_line(me, tp) or not city.path_clear(Vector2(a3.x, a3.z), Vector2(b3.x, b3.z))):
-		var a := city.nearest_node(Vector2(a3.x, a3.z))
-		var goal := city.nearest_node(Vector2(b3.x, b3.z))
-		var next := city.route_step(a, goal)
-		if next != a:
-			var n := city.node_point(next)
-			aim = city.to_global(Vector3(n.x, 0.0, n.y))
-			if city.route_step(next, goal) - next != next - a:
-				corner = Vector2(a3.x, a3.z).distance_to(n)
+	var corner := 1.0 # 1 = tout droit
+	var there := world.city_index_at(tp)
+	if there >= 0 and there == world.city_index_at(me):
+		var c := world.cities[there]
+		var a := c.to_local(me)
+		var b := c.to_local(tp)
+		var p := Vector2(a.x, a.z)
+		var goal := Vector2(b.x, b.z)
+		if dist > 70.0 or not _clear_line(me, tp) or not c.path_clear(p, goal):
+			_route_time -= get_physics_process_delta_time()
+			if _route_time <= 0.0:
+				_route_time = 1.5
+				_route = c.route(p, goal, Vector2(_car.global_basis.z.x, _car.global_basis.z.z))
+			while _route.size() > 1 and (_route[0].distance_to(p) < 10.0 + maxf(_car.forward_speed(), 0.0) * 0.5 or _route[0].distance_to(p) > _route[1].distance_to(p)):
+				_route.remove_at(0)
+			if not _route.is_empty():
+				aim = c.to_global(Vector3(_route[0].x, 0.0, _route[0].y))
+				var far := _route[mini(4, _route.size() - 1)]
+				corner = clampf((_route[0] - p).normalized().dot((far - p).normalized()), 0.0, 1.0)
 	var local := _car.to_local(aim)
-	var desired := CHASE_SPEED if absf(atan2(local.x, local.z)) < 0.5 else 9.0
-	desired = minf(desired, 9.0 + maxf(corner - 8.0, 0.0) * 0.55) # freine avant de tourner
+	var desired := lerpf(9.0, CHASE_SPEED, pow(corner, 6.0)) if absf(atan2(local.x, local.z)) < 0.5 else 8.0
 	if dist < 14.0:
 		desired = minf(desired, (dist - 6.0) * 1.5)
 	return [aim, desired]

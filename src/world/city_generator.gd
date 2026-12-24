@@ -1,930 +1,1049 @@
 class_name CityGenerator
 extends Node3D
-## Génère une ville à partir d'un profil CityData : sol et quais, eau, ponts, îlots bâtis selon le
-## style du quartier (toits à deux pans ou mansardes), parcs, mobilier urbain, feux tricolores,
-## éclairage public et monuments. Coordonnées locales (origine = coin nord-ouest de la tuile).
-## Le décor répétitif passe par des MultiMesh : un par ville pour les volumes, un par carré de CELL mètres
-## pour les détails modélisés (tools/props.py), affichés seulement de près.
+## Ville réelle à l'échelle 1:1, lue dans assets/cities/<id>.bin (préparé par tools/cities.py à partir de la BD TOPO® de l'IGN).
+## Coordonnées locales en mètres (origine = coin nord-ouest, x vers l'est, z vers le sud, chaussée à y = 0).
+## Le décor est chargé par carrés de CHUNK mètres autour de la caméra, dans des fils d'exécution séparés :
+##   « vue »  (VIEW m)  : murs, toits, sols, eau, en trois ou quatre lots par carré ;
+##   « près » (CLOSE m) : collisions, mobilier urbain, voitures garées, détails de façade modélisés.
+## Navigation : graphe des vraies rues. Une « voie » (leg) = tronçon × 2 (+ 1 dans le sens inverse).
 
+const CHUNK: float = 200.0
+const VIEW: float = 1300.0
+const CLOSE: float = 330.0
 const SIDEWALK_H: float = 0.15
-const SIDEWALK_W: float = 3.5
-const GROUND_DEPTH: float = 6.0
-const WATER_LEVEL: float = -1.2
-const RIVER_BED: float = -5.0
-const VIEW_RANGE: float = 1800.0
-const ASPHALT := "res://src/world/shaders/asphalt.gdshader"
+const MAX_TASKS: int = 3
 const SHADOWS := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 const NO_SHADOW := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 const SHADOW_ONLY := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-const FLAT_PROPS: Array[String] = ["encadrement", "garde_corps", "bandeau", "porte", "terrasse", "arbre_a_feuilles", "arbre_b_feuilles", "volet", "loggia_garde", "parabole", "linge", "haie", "grille"] # ombre négligeable, ou portée par une version légère
-const CELL: float = 128.0
-const NEAR: float = 95.0 # détails fins (encadrements, garde-corps)
-const MID: float = 200.0 # mobilier, arbres et voitures détaillés
 const FACADE := "res://src/world/shaders/facade.gdshader"
 const WATER := "res://src/world/shaders/water.gdshader"
 const LAMP := "res://src/world/shaders/lamp.gdshader"
 const FOLIAGE := "res://src/world/shaders/foliage.gdshader"
-const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+const PROPS := "props/props"
 
-## kind : perimeter (immeubles en bordure d'îlot, cour au centre), hall (halles), slab (barres) ;
-## cite, pavillons, commerce : îlots de banlieue composés par Suburbs.
-const STYLES: Dictionary = {
-	"haussmann": {"walls": ["pierre"], "kind": "perimeter", "h": Vector2(18.0, 21.0), "depth": 15.0, "lot": Vector2(14.0, 22.0), "roof_h": 3.6,
-		"facade": {"floor_h": 3.1, "ground_h": 4.4, "bay": 2.7, "balconies": true, "shopfronts": true, "lit_ratio": 0.4}},
-	"faubourg": {"walls": ["enduit", "brique", "enduit"], "kind": "perimeter", "h": Vector2(12.0, 18.0), "depth": 12.0, "lot": Vector2(8.0, 16.0), "roof_h": 2.5, "darken": 0.82,
-		"facade": {"floor_h": 2.9, "ground_h": 3.8, "bay": 2.4, "shopfronts": true, "lit_ratio": 0.5}},
-	"old_town": {"walls": ["enduit", "pierre", "enduit"], "kind": "perimeter", "h": Vector2(9.0, 16.0), "depth": 12.0, "lot": Vector2(7.0, 15.0), "roof_h": 3.0,
-		"facade": {"floor_h": 3.0, "ground_h": 3.8, "bay": 2.3, "shopfronts": true, "lit_ratio": 0.35}},
-	"industrial": {"walls": ["brique", "beton"], "kind": "hall", "h": Vector2(8.0, 13.0), "color": Color(0.42, 0.45, 0.48), "roof_h": 0.0,
-		"facade": {"floor_h": 5.0, "ground_h": 5.5, "bay": 7.0, "window_w": 0.7, "window_h": 0.25, "shopfronts": false, "lit_ratio": 0.15}},
-	"warehouse": {"walls": ["pierre", "brique"], "kind": "hall", "h": Vector2(9.0, 12.0), "color": Color(0.74, 0.68, 0.56), "roof_h": 3.0,
-		"facade": {"floor_h": 4.5, "ground_h": 5.0, "bay": 5.0, "window_w": 0.4, "window_h": 0.5, "shopfronts": false, "lit_ratio": 0.1}},
-	"grands_ensembles": {"walls": ["beton"], "kind": "slab", "h": Vector2(27.0, 45.0), "color": Color(0.66, 0.64, 0.6), "roof_h": 0.0,
-		"facade": {"floor_h": 2.8, "ground_h": 2.8, "bay": 3.2, "window_w": 0.55, "shopfronts": false, "lit_ratio": 0.55}},
-	"cite": {"walls": ["beton", "crepi", "crepi"], "kind": "cite", "color": Color(0.76, 0.73, 0.67), "roof_h": 0.0,
-		"facade": {"floor_h": 2.8, "ground_h": 0.4, "bay": 3.0, "window_w": 0.5, "window_h": 0.5, "recess": 0.12, "shopfronts": false, "lit_ratio": 0.5}},
-	"pavillons": {"walls": ["crepi"], "kind": "pavillons", "roof_h": 2.6,
-		"facade": {"floor_h": 2.7, "ground_h": 0.25, "bay": 2.9, "window_w": 0.42, "window_h": 0.45, "recess": 0.14, "shopfronts": false, "lit_ratio": 0.4}},
-	"commerce": {"walls": ["beton"], "kind": "commerce", "color": Color(0.7, 0.71, 0.72), "roof_h": 0.0,
-		"facade": {"floor_h": 5.0, "ground_h": 5.5, "bay": 7.0, "window_w": 0.7, "window_h": 0.2, "shopfronts": false, "lit_ratio": 0.2}},
+## Mêmes noms, même ordre et mêmes cotes que tools/cities.py et murs.gdshader.
+const STYLES: Array[Dictionary] = [
+	{"id": "haussmann", "ground": 4.4, "floor": 3.1, "bay": 2.7, "w": 0.42, "h": 0.70},
+	{"id": "faubourg", "ground": 3.8, "floor": 2.9, "bay": 2.4, "w": 0.45, "h": 0.58},
+	{"id": "ancien", "ground": 3.8, "floor": 3.0, "bay": 2.3, "w": 0.45, "h": 0.60},
+	{"id": "hall", "ground": 5.5, "floor": 5.0, "bay": 7.0, "w": 0.7, "h": 0.22},
+	{"id": "cite", "ground": 0.4, "floor": 2.8, "bay": 3.0, "w": 0.5, "h": 0.5},
+	{"id": "recent", "ground": 3.4, "floor": 2.8, "bay": 3.0, "w": 0.55, "h": 0.5},
+	{"id": "pavillon", "ground": 0.25, "floor": 2.7, "bay": 2.9, "w": 0.42, "h": 0.45},
+	{"id": "bureaux", "ground": 5.0, "floor": 3.5, "bay": 1.8, "w": 0.8, "h": 0.72},
+	{"id": "monument", "ground": 6.0, "floor": 7.0, "bay": 6.0, "w": 0.26, "h": 0.62},
+]
+## Couches de assets/textures/sols_*.png (tools/photos.py) ; 12 = zinc, dessiné par sols.gdshader.
+enum Layer { TROTTOIR, GRANIT, PAVES, HERBE, TERRE, MOELLONS, BALLAST, PARKING, ARDOISE, TUILE, GRAVIER, DALLES, ZINC }
+const GROUNDS: Dictionary = {
+	"trottoir": [Layer.TROTTOIR, Color(0.46, 0.455, 0.445)], "bordure": [Layer.GRANIT, Color(0.55, 0.54, 0.525)], "place": [Layer.PAVES, Color(0.53, 0.51, 0.47)],
+	"herbe": [Layer.HERBE, Color(0.34, 0.37, 0.24)], "cour": [Layer.TERRE, Color(0.47, 0.45, 0.41)], "quai": [Layer.MOELLONS, Color(0.60, 0.57, 0.51)],
+	"parapet": [Layer.GRANIT, Color(0.74, 0.71, 0.64)], "ballast": [Layer.BALLAST, Color(0.42, 0.39, 0.36)], "stade": [Layer.PARKING, Color(0.24, 0.42, 0.34)],
+	"tennis": [Layer.PARKING, Color(0.55, 0.30, 0.22)], "parking": [Layer.PARKING, Color(0.40, 0.40, 0.40)],
 }
+const ROOFS: Dictionary = {"zinc": [Layer.ZINC, Color(0.56, 0.59, 0.63)], "ardoise": [Layer.ARDOISE, Color(0.35, 0.37, 0.41)], "tuile": [Layer.TUILE, Color(0.54, 0.37, 0.29)],
+	"gravier": [Layer.GRAVIER, Color(0.52, 0.51, 0.48)]}
+const SHUTTERS: Array[Color] = [Color(0.72, 0.72, 0.70), Color(0.45, 0.48, 0.48), Color(0.2, 0.3, 0.32), Color(0.3, 0.42, 0.36), Color(0.33, 0.2, 0.13), Color(0.2, 0.32, 0.45)]
+const ACCENTS: Array[Color] = [Color(0.62, 0.3, 0.16), Color(0.16, 0.34, 0.46), Color(0.72, 0.55, 0.2), Color(0.3, 0.42, 0.28), Color(0.55, 0.52, 0.48), Color(0.45, 0.14, 0.13)]
+const AWNINGS: Array[Color] = [Color(0.34, 0.04, 0.04), Color(0.05, 0.16, 0.1), Color(0.05, 0.07, 0.18)]
+## Boîte de collision du mobilier : dimensions et hauteur du centre.
+const SOLID: Dictionary = {"arbre": [Vector3(0.45, 4.0, 0.45), 2.0], "abribus": [Vector3(4.0, 2.4, 0.2), 1.2], "armoire": [Vector3(1.16, 1.3, 0.44), 0.65], "boite_lettres": [Vector3(0.46, 1.4, 0.34), 0.7],
+	"morris": [Vector3(1.4, 4.0, 1.4), 2.0], "banc": [Vector3(1.9, 0.8, 0.5), 0.4], "haie": [Vector3(1.6, 1.3, 0.5), 0.65], "muret": [Vector3(1.55, 0.95, 0.22), 0.47], "grillage": [Vector3(1.6, 1.5, 0.06), 0.75],
+	"lampadaire": [Vector3(0.16, 5.0, 0.16), 2.5], "feu": [Vector3(0.16, 3.4, 0.16), 1.7]}
+
+## Carré de décor et avancement de ses deux niveaux de détail.
+class Block extends RefCounted:
+	var rect: Rect2
+	var offset: int
+	var bytes: int
+	var plain: int
+	var nodes: Array[Node3D] = [null, null]
+	var tasks: Array[int] = [-1, -1]
+	var built: Array[Node3D] = [null, null] # terminé par un fil, pas encore ajouté à la scène
+	var lamps := PackedVector3Array()
 
 var profile: Dictionary
-var signal_materials: Array[Material] = []
 var building_count: int = 0
-var size: float = 0.0
-var pitch: float = 0.0
-var street: float = 0.0
-var ring: float = 0.0
-var blocks: int = 0
-
-static var _parked: Dictionary = {}
-
-var _body: StaticBody3D
-var _rng := RandomNumberGenerator.new()
-var _batches: Dictionary = {}
-var _mats: Dictionary = {}
-var _water: Array[Rect2] = []
-var _clear: Array[Rect2] = []
-var _bridges: Array[Rect2] = []
-var _bridge_along_z: Array[bool] = []
-var _edge_cache: Dictionary = {}
-var _route_target := Vector2i(-1, -1)
-var _route := PackedInt32Array()
-var _unit_box: BoxMesh = ProcMesh.box(Vector3.ONE)
-var _cornice_mat: Material
+var size := Vector2.ZERO
 var hangouts: Array[Transform3D] = [] # pieds d'immeubles où des habitants discutent (Traffic)
-var _shutters: Array[Material] = []
-var _occupied: Array[Rect2] = [] # emprises au sol des cités, à éviter pour les arbres
-var _lamps := PackedVector3Array() # lanternes : World y promène un nombre fixe de lumières
-var _awning_mats: Array[Material] = [_awning(Color(0.34, 0.04, 0.04)), _awning(Color(0.05, 0.16, 0.1)), _awning(Color(0.05, 0.07, 0.18))]
-var _unit_plane: PlaneMesh = PlaneMesh.new()
-var _mansard: ArrayMesh = ProcMesh.frustum(Vector3(0.0, -0.5, 0.0), Vector2(0.5, 0.5), Vector3(0.0, 0.5, 0.0), Vector2(0.36, 0.36))
-var _gable: ArrayMesh = ProcMesh.frustum(Vector3(0.0, -0.5, 0.0), Vector2(0.5, 0.5), Vector3(0.0, 0.5, 0.0), Vector2(0.5, 0.01))
-# Ressources partagées du mobilier (une seule instance par ville).
-var _dark := ProcMesh.material(Color(0.06, 0.06, 0.06), 0.5, 0.5)
+var node_points := PackedVector2Array()
+var chart: Texture2D # carte du radar
+var landmarks: Array = []
+
+static var _wall_mat: ShaderMaterial
+static var _ground_mat: ShaderMaterial
+static var _road_mat: ShaderMaterial
+static var _water_mats: Dictionary = {}
+static var _lots: Dictionary = {}
+
+var _file: String
+var _data_start: int
+var _level: float # surface de l'eau
+var _blocks: Array[Block] = []
+var _grid: Dictionary = {} # Vector2i -> Block
+var _timer: float = 0.0
+var _landmarks: Array[Rect2] = []
+var _pavement: Array = GROUNDS["trottoir"]
+
+var _edge_points: PackedVector2Array
+var _edge_start: PackedInt32Array
+var _edge_meta: PackedInt32Array # 8 par tronçon : nœud a, nœud b, sens unique, nom, importance, largeur, décalage aller, retour (cm)
+var _names: Array
+var _radius: PackedFloat32Array
+var _lit: Dictionary = {}
+var _outs: Array[PackedInt32Array] = []
+var _lanes: Dictionary = {} # leg -> Curve2D
+var _edge_cells: Dictionary = {}
+var _paths: PackedVector2Array
+var _path_start: PackedInt32Array
+var _path_cells: Dictionary = {}
+var _routes: AStar2D
+var _mask: PackedByteArray
+var _mask_w: int
+var _districts: Array
+var _district_points: PackedVector2Array
 
 
 func _ready() -> void:
 	name = String(profile["name"])
 	var origin: Vector2 = profile["origin"]
 	position = Vector3(origin.x, 0.0, origin.y)
-	size = profile["size"]
-	pitch = profile["pitch"]
-	street = profile["street"]
-	ring = profile["ring"]
-	blocks = int((size - 2.0 * ring - street) / pitch)
-	_rng.seed = hash(profile["name"])
-	_unit_plane.size = Vector2.ONE
-	for r: Rect2 in profile["water"]:
-		_water.append(r)
-	for lm: Dictionary in profile["landmarks"]:
-		if lm.has("blocks"): # emprise donnée en îlots (i, j, largeur, hauteur)
-			var b: Rect2i = lm["blocks"]
-			lm["clear"] = block_rect(b.position.x, b.position.y).merge(block_rect(b.end.x - 1, b.end.y - 1))
-			lm["pos"] = (lm["clear"] as Rect2).get_center()
-		if lm.has("clear"):
-			_clear.append(lm["clear"])
-	for c: Color in profile.get("shutters", []):
-		_shutters.append(ProcMesh.material(c, 0.55))
-	_body = StaticBody3D.new()
-	add_child(_body)
-	_plan_bridges()
-	_build_ground()
-	_build_water()
-	_build_bridges()
-	_build_quays()
-	_build_blocks()
-	_build_intersections()
-	for lm: Dictionary in profile["landmarks"]:
+	_file = "res://assets/cities/%s.bin" % profile["id"]
+	chart = load("res://assets/cities/%s_carte.png" % profile["id"]) as Texture2D
+	var f := FileAccess.open(_file, FileAccess.READ)
+	f.seek(4)
+	var head := f.get_32()
+	var plain := f.get_32()
+	var index: Dictionary = bytes_to_var(f.get_buffer(head).decompress(plain, FileAccess.COMPRESSION_DEFLATE))
+	_data_start = 12 + head
+	var s: Array = index["size"]
+	size = Vector2(s[0], s[1])
+	building_count = index["buildings"]
+	for c: Array in index["chunks"]:
+		var b := Block.new()
+		b.rect = Rect2(c[0] * CHUNK, c[1] * CHUNK, CHUNK, CHUNK)
+		b.offset = c[2]
+		b.bytes = c[3]
+		b.plain = c[4]
+		_blocks.append(b)
+		_grid[Vector2i(c[0], c[1])] = b
+	_mask = index["mask"]
+	_mask_w = index["mask_w"]
+	_districts = index["district_names"]
+	_district_points = index["district_points"]
+	_index_roads(index)
+	_pavement = profile.get("pavement", GROUNDS["trottoir"])
+	_level = index["water_level"]
+	if not _water_mats.has(_level):
+		_water_mats[_level] = ProcMesh.shader_material(WATER, {"wave": 1.0 if _level > -2.0 else 0.7})
+	for p: Vector2 in index["spots"]:
+		hangouts.append(global_transform * Transform3D(Basis(), Vector3(p.x, SIDEWALK_H, p.y)))
+	landmarks = index["landmarks"]
+	for lm: Dictionary in landmarks:
 		Landmarks.build(self, lm)
-	_city_signs()
-	_flush()
+	_signs()
 
 
-# --- API publique --------------------------------------------------------------------------------
+func _exit_tree() -> void:
+	for b: Block in _blocks:
+		for level: int in 2:
+			if b.tasks[level] >= 0:
+				WorkerThreadPool.wait_for_task_completion(b.tasks[level])
+				b.tasks[level] = -1
+			if b.built[level] != null:
+				b.built[level].free()
+
 
 func bounds() -> Rect2:
-	return Rect2(Vector2(position.x, position.z), Vector2(size, size))
+	return Rect2(Vector2(position.x, position.z), size)
 
 
-func street_x(k: int) -> float:
-	return ring + k * pitch
+# --- Lieux ---------------------------------------------------------------------------------------
 
-
-func block_rect(i: int, j: int) -> Rect2:
-	return Rect2(street_x(i) + street, street_x(j) + street, pitch - street, pitch - street)
-
-
-func water_rects() -> Array[Rect2]:
-	return _water
+func _masked(p: Vector2, bit: int) -> bool:
+	if p.x < 0.0 or p.y < 0.0 or p.x >= size.x or p.y >= size.y:
+		return false
+	return _mask[int(p.y / 4.0) * _mask_w + int(p.x / 4.0)] & bit != 0
 
 
 func is_water(p: Vector2) -> bool:
-	for r: Rect2 in _water:
-		if r.has_point(p):
-			return true
-	return false
+	return _masked(p, 1)
 
 
+## Emprise d'un monument.
 func is_clear(p: Vector2) -> bool:
-	for r: Rect2 in _clear:
-		if r.has_point(p):
-			return true
-	return false
+	return _masked(p, 2)
 
 
-# --- Navigation (grille des rues) : nœud (k, l) = carrefour de la rue nord-sud k et est-ouest l ---
-
-func node_point(n: Vector2i) -> Vector2:
-	return Vector2(street_x(n.x) + street * 0.5, street_x(n.y) + street * 0.5)
-
-
-func nearest_node(local: Vector2) -> Vector2i:
-	return Vector2i(clampi(roundi((local.x - ring - street * 0.5) / pitch), 0, blocks), clampi(roundi((local.y - ring - street * 0.5) / pitch), 0, blocks))
-
-
-func in_grid(n: Vector2i) -> bool:
-	return n.x >= 0 and n.y >= 0 and n.x <= blocks and n.y <= blocks
-
-
-func has_traffic_light(n: Vector2i) -> bool:
-	return (n.x + n.y) % 2 == 0 and n.x > 0 and n.y > 0 and n.x < blocks and n.y < blocks and not signal_materials.is_empty()
-
-
-## Tronçon entre deux carrefours voisins praticable : ni fleuve sans pont, ni esplanade de monument.
-func can_drive(a: Vector2i, b: Vector2i) -> bool:
-	if not in_grid(a) or not in_grid(b):
-		return false
-	var key := Vector4i(mini(a.x, b.x), mini(a.y, b.y), maxi(a.x, b.x), maxi(a.y, b.y))
-	if not _edge_cache.has(key):
-		_edge_cache[key] = path_clear(node_point(a), node_point(b))
-	return _edge_cache[key]
-
-
-## Carrefour voisin de `from` sur le plus court chemin vers `to` (parcours en largeur sur la grille,
-## mis en cache par destination) ; `from` si `to` est inaccessible.
-func route_step(from: Vector2i, to: Vector2i) -> Vector2i:
-	var w := blocks + 1
-	if to != _route_target:
-		_route_target = to
-		_route.resize(w * w)
-		_route.fill(1 << 20)
-		_route[to.y * w + to.x] = 0
-		var queue: Array[Vector2i] = [to]
-		var head := 0
-		while head < queue.size():
-			var n := queue[head]
-			head += 1
-			for d: Vector2i in DIRS:
-				var m := n + d
-				if can_drive(n, m) and _route[m.y * w + m.x] > _route[n.y * w + n.x] + 1:
-					_route[m.y * w + m.x] = _route[n.y * w + n.x] + 1
-					queue.append(m)
-	var best := from
-	for d: Vector2i in DIRS:
-		var m := from + d
-		if can_drive(from, m) and _route[m.y * w + m.x] < _route[best.y * w + best.x]:
-			best = m
-	return best
-
-
-## Ligne droite praticable (coordonnées locales), échantillonnée tous les 6 m.
+## Ligne droite praticable (coordonnées locales) : ni eau, ni monument, ni bâtiment.
 func path_clear(a: Vector2, b: Vector2) -> bool:
-	var steps := maxi(ceili(a.distance_to(b) / 6.0), 1)
+	var steps := maxi(ceili(a.distance_to(b) / 4.0), 1)
 	for t: int in steps + 1:
-		var p := a.lerp(b, float(t) / steps)
-		if is_clear(p) or (is_water(p) and not _on_bridge(p)):
+		if _masked(a.lerp(b, float(t) / steps), 7):
 			return false
 	return true
-
-
-func has_sidewalk(i: int, j: int) -> bool:
-	var r := block_rect(i, j)
-	return i >= 0 and j >= 0 and i < blocks and j < blocks and not _touches_water(r.grow(2.0)) and not _intersects_clear(r)
-
-
-func _on_bridge(p: Vector2) -> bool:
-	for b: Rect2 in _bridges:
-		if b.has_point(p):
-			return true
-	return false
 
 
 func spawn_point() -> Vector3:
 	return street_point(profile["spawn"])
 
 
-## Point sur l'axe de la rue est-ouest la plus proche (coordonnées monde).
+## Point le plus proche sur l'axe d'une rue (coordonnées monde).
 func street_point(local: Vector2) -> Vector3:
-	var k := clampi(roundi((local.y - ring - street * 0.5) / pitch), 0, blocks)
-	return to_global(Vector3(local.x, 0.0, street_x(k) + street * 0.5))
+	return street_pose(local).origin
 
 
-func add_collider(shape: Shape3D, xf: Transform3D) -> void:
-	ProcMesh.add_shape(_body, shape, xf)
+## Rue la plus proche de `local` : point sur l'axe, +z dans le sens de la circulation (coordonnées monde).
+func street_pose(local: Vector2) -> Transform3D:
+	var hit := _nearest(local, _edge_cells, _edge_points)
+	var a := _edge_points[hit]
+	var b := _edge_points[hit + 1]
+	var p := Geometry2D.get_closest_point_to_segment(local, a, b)
+	var d := b - a
+	return Transform3D(Basis(Vector3.UP, atan2(d.x, d.y)), to_global(Vector3(p.x, 0.0, p.y)))
 
 
-## Pièce unique (monuments) : BoxMesh unité mise à l'échelle, collision optionnelle.
-func add_box(box_size: Vector3, center: Vector3, mat: Material, collide: bool = true, rot_y: float = 0.0) -> MeshInstance3D:
-	var mi := ProcMesh.part(self, _unit_box, center, mat)
-	mi.rotation.y = rot_y
-	mi.scale = box_size
-	if collide:
-		add_collider(ProcMesh.box_shape(box_size), Transform3D(Basis(Vector3.UP, rot_y), center))
-	return mi
+func street_name(local: Vector2) -> String:
+	return String(_names[_edge_meta[_edge_of(_nearest(local, _edge_cells, _edge_points)) * 8 + 3]])
 
 
-func add_part(mesh: Mesh, mat: Material, pos: Vector3, collider_size: Vector3 = Vector3.ZERO, turn: Basis = Basis()) -> MeshInstance3D:
-	var mi := ProcMesh.part(self, mesh, pos, mat)
-	mi.basis = turn
-	if collider_size != Vector3.ZERO:
-		add_collider(ProcMesh.box_shape(collider_size), Transform3D(Basis(), pos))
-	return mi
+func district(local: Vector2) -> String:
+	var best := ""
+	var near := 700.0
+	for i: int in _districts.size():
+		var d := _district_points[i].distance_to(local)
+		if d < near:
+			near = d
+			best = _districts[i]
+	return best
 
 
-## Maillage déjà en coordonnées locales (troncs de pyramide) ; collision convexe optionnelle.
-func add_mesh(mesh: Mesh, mat: Material, collide: bool = false) -> MeshInstance3D:
-	var mi := ProcMesh.part(self, mesh, Vector3.ZERO, mat)
-	if collide:
-		add_collider(mesh.create_convex_shape(), Transform3D.IDENTITY)
-	return mi
-
-
-## Maçonnerie des monuments : pierre appareillée, ou béton lissé si `joints` est nul.
-func stone(color: Color, block: Vector2 = Vector2(0.9, 0.45), joints: float = 1.0) -> ShaderMaterial:
-	return Assets.surface("pierre" if joints > 0.0 else "beton", block.y * 10.0 if joints > 0.0 else 5.0, color / 0.72 if joints > 0.0 else color / 0.5)
-
-
+## Lanternes des carrés chargés.
 func lamps() -> PackedVector3Array:
-	return _lamps
+	var out := PackedVector3Array()
+	for b: Block in _blocks:
+		if b.nodes[1] != null:
+			out.append_array(b.lamps)
+	return out
 
 
-func water_material(wave: float = 1.0) -> ShaderMaterial:
-	return ProcMesh.shader_material(WATER, {"wave": wave})
+# --- Navigation ----------------------------------------------------------------------------------
+
+func _index_roads(index: Dictionary) -> void:
+	node_points = index["nodes"]
+	_radius = index["radius"]
+	_edge_points = index["edge_points"]
+	_edge_start = index["edge_start"]
+	_edge_meta = index["edge_meta"]
+	_names = index["names"]
+	for n: int in index["lights"]:
+		_lit[n] = true
+	_outs.resize(node_points.size())
+	for i: int in _edge_start.size() - 1:
+		_outs[_edge_meta[i * 8]].append(i * 2)
+		if _edge_meta[i * 8 + 2] == 0:
+			_outs[_edge_meta[i * 8 + 1]].append(i * 2 + 1)
+	_paths = index["paths"]
+	_path_start = index["path_start"]
+	_hash(_edge_points, _edge_start, _edge_cells)
+	_hash(_paths, _path_start, _path_cells)
 
 
-# --- Sol, eau, ponts, quais ----------------------------------------------------------------------
-
-## Grille compressée sur les bords des plans d'eau : chaque cellule est soit terre soit eau.
-func _edges(horizontal: bool) -> Array[float]:
-	var values: Array[float] = [0.0, size]
-	for r: Rect2 in _water:
-		values.append(r.position.x if horizontal else r.position.y)
-		values.append(r.end.x if horizontal else r.end.y)
-	var unique: Array[float] = []
-	values.sort()
-	for v: float in values:
-		if unique.is_empty() or v - unique[-1] > 0.01:
-			unique.append(clampf(v, 0.0, size))
-	return unique
-
-
-func _build_ground() -> void:
-	var g := global_position
-	var grid_end := street_x(blocks) + street
-	var mat := ProcMesh.shader_material(ASPHALT, {
-		"tex_c": Assets.tex("bitume_c"), "tex_n": Assets.tex("bitume_n"), "wall_c": Assets.tex("pierre_c"), "grid_markings": true, "pitch": pitch, "street": street,
-		"grid_rect": Vector4(g.x + ring, g.z + ring, g.x + grid_end, g.z + grid_end)})
-	_mats["road"] = mat
-	var xs := _edges(true)
-	var zs := _edges(false)
-	for zi: int in zs.size() - 1:
-		var run_start := -1
-		for xi: int in xs.size():
-			var land := xi < xs.size() - 1 and not is_water(Vector2((xs[xi] + xs[xi + 1]) * 0.5, (zs[zi] + zs[zi + 1]) * 0.5))
-			if land and run_start < 0:
-				run_start = xi
-			elif not land and run_start >= 0:
-				var s := Vector3(xs[xi] - xs[run_start], GROUND_DEPTH, zs[zi + 1] - zs[zi])
-				_batch_box("ground", s, Vector3(xs[run_start] + s.x * 0.5, -GROUND_DEPTH * 0.5, zs[zi] + s.z * 0.5), mat, true)
-				run_start = -1
+## Range les segments (indice de leur premier point) par carrés de 50 m.
+func _hash(points: PackedVector2Array, starts: PackedInt32Array, cells: Dictionary) -> void:
+	for l: int in starts.size() - 1:
+		for i: int in range(starts[l], starts[l + 1] - 1):
+			var a := points[i]
+			var b := points[i + 1]
+			var steps := int(a.distance_to(b) / 25.0) + 1
+			var last := Vector2i(-1, -1)
+			for k: int in steps + 1:
+				var c := Vector2i(a.lerp(b, float(k) / steps) / 50.0)
+				if c != last:
+					last = c
+					if not cells.has(c):
+						cells[c] = PackedInt32Array()
+					cells[c].append(i) # sans « as », qui ferait une copie
 
 
-func _build_water() -> void:
-	var bed := stone(Color(0.2, 0.19, 0.16), Vector2(2.0, 2.0), 0.0)
-	var water := water_material()
-	for w: Rect2 in _water:
-		var c := w.get_center()
-		_batch_box("riverbed", Vector3(w.size.x, 1.0, w.size.y), Vector3(c.x, RIVER_BED - 0.5, c.y), bed, true)
-		_batch("water", _unit_plane, water, Transform3D(Basis.from_scale(Vector3(w.size.x, 1.0, w.size.y)), Vector3(c.x, WATER_LEVEL, c.y)))
+## Segment le plus proche de `p` (indice de son premier point).
+func _nearest(p: Vector2, cells: Dictionary, points: PackedVector2Array) -> int:
+	var c := Vector2i(p.clamp(Vector2.ZERO, size) / 50.0)
+	var best := 0
+	var near := INF
+	for ring: int in 40:
+		for x: int in range(-ring, ring + 1):
+			for y: int in range(-ring, ring + 1):
+				if maxi(absi(x), absi(y)) != ring or not cells.has(c + Vector2i(x, y)):
+					continue
+				for i: int in cells[c + Vector2i(x, y)] as PackedInt32Array:
+					var d := Geometry2D.get_closest_point_to_segment(p, points[i], points[i + 1]).distance_squared_to(p)
+					if d < near:
+						near = d
+						best = i
+		if near < pow(ring * 50.0, 2.0):
+			break
+	return best
 
 
-func _plan_bridges() -> void:
-	if not profile["bridges"]:
-		return
-	var every: int = profile["bridge_every"]
-	var lanes: Array[Vector2] = [Vector2(0.0, ring), Vector2(street_x(blocks) + street, size)] # périphérique
-	for k: int in range(0, blocks + 1, every):
-		lanes.append(Vector2(street_x(k), street_x(k) + street))
-	for w: Rect2 in _water:
-		var along_z := w.size.x >= w.size.y # fleuve est-ouest : ponts nord-sud
-		for lane: Vector2 in lanes:
-			var span := Rect2(lane.x, w.position.y, lane.y - lane.x, w.size.y) if along_z else Rect2(w.position.x, lane.x, w.size.x, lane.y - lane.x)
-			var deck := span.intersection(w)
-			if deck.size.x > 1.0 and deck.size.y > 1.0:
-				_bridges.append(deck)
-				_bridge_along_z.append(along_z)
+func _edge_of(point: int) -> int:
+	return _edge_start.bsearch(point, false) - 1
 
 
-func _build_bridges() -> void:
-	var deck_mat := stone(Color(0.6, 0.57, 0.52))
-	for i: int in _bridges.size():
-		var b := _bridges[i]
-		var c := b.get_center()
-		_batch_box("deck", Vector3(b.size.x, 1.0, b.size.y), Vector3(c.x, -0.5, c.y), _mats["road"], true)
-		var along_z := _bridge_along_z[i]
-		var span := b.size.y if along_z else b.size.x
-		for side: float in [-1.0, 1.0]: # garde-corps
-			var offset := (b.size.x if along_z else b.size.y) * 0.5 - 0.2
-			var pos := c + (Vector2(offset * side, 0.0) if along_z else Vector2(0.0, offset * side))
-			var rail := Vector3(0.4, 1.0, span) if along_z else Vector3(span, 1.0, 0.4)
-			_batch_box("bridge", rail, Vector3(pos.x, 0.5, pos.y), deck_mat, true)
-		var piers := int(span / 45.0) # piles maçonnées
-		for p: int in piers:
-			var t := (p + 1.0) / (piers + 1.0) - 0.5
-			var at := c + (Vector2(0.0, span * t) if along_z else Vector2(span * t, 0.0))
-			var pier := Vector3(b.size.x * 0.8, 4.5, 4.0) if along_z else Vector3(4.0, 4.5, b.size.y * 0.8)
-			_batch_box("bridge", pier, Vector3(at.x, -3.25, at.y), deck_mat, true)
+func leg_from(leg: int) -> int:
+	return _edge_meta[(leg >> 1) * 8 + (leg & 1)]
 
 
-## Parapets le long des berges, interrompus par les ponts.
-func _build_quays() -> void:
-	var mat := stone(Color(0.66, 0.62, 0.55))
-	var xs := _edges(true)
-	var zs := _edges(false)
-	for zi: int in zs.size() - 1:
-		for xi: int in xs.size() - 1:
-			if not _cell_water(xs, zs, xi, zi):
+func leg_to(leg: int) -> int:
+	return _edge_meta[(leg >> 1) * 8 + 1 - (leg & 1)]
+
+
+func legs_out(node: int) -> PackedInt32Array:
+	return _outs[node]
+
+
+func leg_width(leg: int) -> float:
+	return _edge_meta[(leg >> 1) * 8 + 5] * 0.01
+
+
+func has_traffic_light(node: int) -> bool:
+	return _lit.has(node)
+
+
+## Milieu de la voie de droite, d'un carrefour à l'autre.
+func lane(leg: int) -> Curve2D:
+	if _lanes.has(leg):
+		return _lanes[leg]
+	var e := leg >> 1
+	var pts := _edge_points.slice(_edge_start[e], _edge_start[e + 1])
+	if leg & 1:
+		pts.reverse()
+	var off := _edge_meta[e * 8 + 6 + (leg & 1)] * 0.01
+	var total := 0.0
+	for i: int in pts.size() - 1:
+		total += pts[i].distance_to(pts[i + 1])
+	var trim := Vector2(minf(_radius[leg_from(leg)], total * 0.3), total - minf(_radius[leg_to(leg)], total * 0.3))
+	var curve := Curve2D.new()
+	var s := 0.0
+	for i: int in pts.size():
+		var d := Vector2.ZERO
+		if i > 0:
+			d += (pts[i] - pts[i - 1]).normalized()
+		if i < pts.size() - 1:
+			d += (pts[i + 1] - pts[i]).normalized()
+		d = d.normalized()
+		var step := pts[i].distance_to(pts[i + 1]) if i < pts.size() - 1 else 0.0
+		var right := Vector2(-d.y, d.x) * off
+		if s >= trim.x and s <= trim.y:
+			curve.add_point(pts[i] + right)
+		for cut: float in [trim.x, trim.y]:
+			if step > 0.0 and cut > s and cut < s + step:
+				var f := (pts[i + 1] - pts[i]) / step
+				curve.add_point(pts[i] + f * (cut - s) + Vector2(-f.y, f.x) * off)
+		s += step
+	if curve.point_count < 2: # tronçon minuscule
+		curve.clear_points()
+		curve.add_point(pts[0])
+		curve.add_point(pts[-1])
+	_lanes[leg] = curve
+	return curve
+
+
+## Voie la plus proche de `local` dans le sens `forward`.
+func nearest_leg(local: Vector2, forward: Vector2 = Vector2.ZERO) -> int:
+	var i := _nearest(local, _edge_cells, _edge_points)
+	var e := _edge_of(i)
+	return e * 2 + (1 if _edge_meta[e * 8 + 2] == 0 and (_edge_points[i + 1] - _edge_points[i]).dot(forward) < 0.0 else 0)
+
+
+## Tronçon au hasard à moins de `reach` m de `local` (-1 si aucun).
+func random_leg(local: Vector2, reach: float) -> int:
+	for attempt: int in 8:
+		var c := Vector2i((local + Vector2.from_angle(randf() * TAU) * reach * sqrt(randf())) / 50.0)
+		if _edge_cells.has(c):
+			var e := _edge_of((_edge_cells[c] as PackedInt32Array)[randi() % (_edge_cells[c] as PackedInt32Array).size()])
+			return e * 2 + (randi() % 2 if _edge_meta[e * 8 + 2] == 0 else 0)
+	return -1
+
+
+## Itinéraire praticable en voiture (points locaux), sens uniques respectés ; vide s'il n'y en a pas.
+func route(from: Vector2, to: Vector2, forward: Vector2 = Vector2.ZERO) -> PackedVector2Array:
+	if _routes == null:
+		_routes = AStar2D.new()
+		_routes.reserve_space(node_points.size())
+		for i: int in node_points.size():
+			_routes.add_point(i, node_points[i])
+		for leg: int in (_edge_start.size() - 1) * 2:
+			if leg & 1 == 0 or _edge_meta[(leg >> 1) * 8 + 2] == 0:
+				_routes.connect_points(leg_from(leg), leg_to(leg), false)
+	var out := PackedVector2Array()
+	var ids := _routes.get_id_path(leg_to(nearest_leg(from, forward if forward != Vector2.ZERO else to - from)), leg_from(nearest_leg(to, to - from)))
+	for k: int in ids.size() - 1:
+		for leg: int in _outs[ids[k]]:
+			if leg_to(leg) == ids[k + 1]:
+				var line := lane(leg)
+				for s: int in int(line.get_baked_length() / 8.0) + 1:
+					out.append(line.sample_baked(s * 8.0))
+				break
+	return out
+
+
+# --- Trottoirs -----------------------------------------------------------------------------------
+
+func path_count() -> int:
+	return _path_start.size() - 1
+
+
+## Point du trottoir le plus proche : [chemin, indice du point].
+func nearest_path(local: Vector2) -> Vector2i:
+	var i := _nearest(local, _path_cells, _paths)
+	return Vector2i(_path_start.bsearch(i, false) - 1, i)
+
+
+func path_point(i: int) -> Vector2:
+	return _paths[i]
+
+
+## Point suivant sur le chemin, demi-tour au bout : [indice, sens].
+func path_step(path: int, i: int, way: int) -> Vector2i:
+	if i + way < _path_start[path] or i + way >= _path_start[path + 1]:
+		way = -way
+	return Vector2i(clampi(i + way, _path_start[path], _path_start[path + 1] - 1), way)
+
+
+## Segment de trottoir au hasard à moins de `reach` m (-1 si aucun).
+func random_path_point(local: Vector2, reach: float) -> int:
+	for attempt: int in 6:
+		var c := Vector2i((local + Vector2.from_angle(randf() * TAU) * reach * sqrt(randf())) / 50.0)
+		if _path_cells.has(c):
+			var l: PackedInt32Array = _path_cells[c]
+			return l[randi() % l.size()]
+	return -1
+
+
+# --- Chargement autour de la caméra --------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	var added := 0
+	var busy := 0
+	for b: Block in _blocks:
+		for level: int in 2:
+			if b.tasks[level] < 0:
 				continue
-			if zi > 0 and not _cell_water(xs, zs, xi, zi - 1):
-				_parapet(zs[zi], xs[xi], xs[xi + 1], true, -0.2, mat)
-			if zi < zs.size() - 2 and not _cell_water(xs, zs, xi, zi + 1):
-				_parapet(zs[zi + 1], xs[xi], xs[xi + 1], true, 0.2, mat)
-			if xi > 0 and not _cell_water(xs, zs, xi - 1, zi):
-				_parapet(xs[xi], zs[zi], zs[zi + 1], false, -0.2, mat)
-			if xi < xs.size() - 2 and not _cell_water(xs, zs, xi + 1, zi):
-				_parapet(xs[xi + 1], zs[zi], zs[zi + 1], false, 0.2, mat)
-
-
-func _cell_water(xs: Array[float], zs: Array[float], xi: int, zi: int) -> bool:
-	return is_water(Vector2((xs[xi] + xs[xi + 1]) * 0.5, (zs[zi] + zs[zi + 1]) * 0.5))
-
-
-func _parapet(line: float, a: float, b: float, horizontal: bool, offset: float, mat: Material) -> void:
-	var pieces: Array[Vector2] = [Vector2(a, b)]
-	for br: Rect2 in _bridges: # retire les débouchés de pont
-		var touches := (br.position.y <= line + 0.01 and br.end.y >= line - 0.01) if horizontal else (br.position.x <= line + 0.01 and br.end.x >= line - 0.01)
-		if not touches:
-			continue
-		var cut := Vector2(br.position.x, br.end.x) if horizontal else Vector2(br.position.y, br.end.y)
-		var next: Array[Vector2] = []
-		for p: Vector2 in pieces:
-			if cut.y <= p.x or cut.x >= p.y:
-				next.append(p)
-				continue
-			if cut.x > p.x:
-				next.append(Vector2(p.x, cut.x))
-			if cut.y < p.y:
-				next.append(Vector2(cut.y, p.y))
-		pieces = next
-	for p: Vector2 in pieces:
-		var length := p.y - p.x
-		if length < 0.5:
-			continue
-		var mid := (p.x + p.y) * 0.5
-		if horizontal:
-			_batch_box("parapet", Vector3(length, 0.9, 0.4), Vector3(mid, 0.45, line + offset), mat, true)
-		else:
-			_batch_box("parapet", Vector3(0.4, 0.9, length), Vector3(line + offset, 0.45, mid), mat, true)
-
-
-# --- Îlots ---------------------------------------------------------------------------------------
-
-func _build_blocks() -> void:
-	var pavement := Assets.surface("dalles", 3.0, Color(1.15, 1.12, 1.08))
-	var plaza := Assets.surface("paves", 2.0, Color(1.7, 1.62, 1.5))
-	var granite := Assets.surface("beton", 5.0, Color(0.82, 0.8, 0.78))
-	for r: Rect2 in _clear: # esplanades des monuments
-		var c := r.get_center()
-		_batch_box("plaza", Vector3(r.size.x, SIDEWALK_H, r.size.y), Vector3(c.x, SIDEWALK_H * 0.5, c.y), plaza, true)
-		if profile.get("morris", false): # Paris : bouche de métro et kiosque sur chaque esplanade
-			var m := Vector3(r.position.x + 4.0, SIDEWALK_H, r.position.y + 5.0)
-			_prop("metro", Transform3D(Basis(), m), 400.0)
-			for side: float in [-1.42, 1.42]:
-				add_collider(ProcMesh.box_shape(Vector3(0.2, 1.2, 5.2)), Transform3D(Basis(), m + Vector3(side, 0.6, 0.0)))
-			var k := Vector3(r.end.x - 3.5, SIDEWALK_H, r.end.y - 3.5)
-			_prop("kiosque", Transform3D(Basis(), k), 400.0)
-			add_collider(ProcMesh.box_shape(Vector3(2.5, 3.4, 2.5)), Transform3D(Basis(), k + Vector3.UP * 1.7))
-	for i: int in blocks:
-		for j: int in blocks:
-			var r := block_rect(i, j)
-			if not has_sidewalk(i, j):
-				continue
-			var c := r.get_center()
-			_batch_box("sidewalk", Vector3(r.size.x, SIDEWALK_H, r.size.y), Vector3(c.x, SIDEWALK_H * 0.5, c.y), pavement, true)
-			for e: Array in [[Vector2(r.size.x + 0.1, 0.32), Vector2(c.x, r.position.y + 0.11)], [Vector2(r.size.x + 0.1, 0.32), Vector2(c.x, r.end.y - 0.11)],
-					[Vector2(0.32, r.size.y + 0.1), Vector2(r.position.x + 0.11, c.y)], [Vector2(0.32, r.size.y + 0.1), Vector2(r.end.x - 0.11, c.y)]]: # bordures de granit
-				var ks: Vector2 = e[0]
-				var kc: Vector2 = e[1]
-				_batch_box("kerb", Vector3(ks.x, SIDEWALK_H + 0.012, ks.y), Vector3(kc.x, (SIDEWALK_H + 0.012) * 0.5, kc.y), granite, false)
-			_furnish(r, i, j)
-			var style := _style_at(c)
-			var kind: String = STYLES[style]["kind"]
-			if kind == "perimeter" and _rng.randf() < 0.07:
-				_park(r)
-			elif kind in ["cite", "pavillons", "commerce"]:
-				Suburbs.build(self, r, kind, Vector2i(i, j))
+			if added < 2 and WorkerThreadPool.is_task_completed(b.tasks[level]):
+				_attach(b, level)
+				added += 1
 			else:
-				_buildings(r, style)
-
-
-func _touches_water(r: Rect2) -> bool:
-	for w: Rect2 in _water:
-		if w.intersects(r):
-			return true
-	return false
-
-
-func _free_spot(p: Vector2, margin: float) -> bool:
-	for r: Rect2 in _occupied:
-		if r.grow(margin).has_point(p):
-			return false
-	return true
-
-
-func _intersects_clear(r: Rect2) -> bool:
-	for cr: Rect2 in _clear:
-		if cr.intersects(r):
-			return true
-	return false
-
-
-func _style_at(p: Vector2) -> String:
-	var style: String = profile["style"]
-	for z: Dictionary in profile["zones"]:
-		if (z["rect"] as Rect2).has_point(p):
-			style = z["style"]
-	return style
-
-
-func _buildings(r: Rect2, style_name: String) -> void:
-	var st: Dictionary = STYLES[style_name]
-	var inner := r.grow(-SIDEWALK_W)
-	var hr: Vector2 = st["h"]
-	match st["kind"]:
-		"perimeter":
-			var d := minf(st["depth"], minf(inner.size.x, inner.size.y) * 0.5)
-			_lot_row(inner.position.x, inner.end.x, inner.position.y, d, true, st, style_name, -1)
-			_lot_row(inner.position.x, inner.end.x, inner.end.y - d, d, true, st, style_name, 1)
-			_lot_row(inner.position.y + d, inner.end.y - d, inner.position.x, d, false, st, style_name, -1)
-			_lot_row(inner.position.y + d, inner.end.y - d, inner.end.x - d, d, false, st, style_name, 1)
-		"hall":
-			var halls := 2 if inner.size.x > 44.0 else 1
-			var hw := (inner.size.x - (halls - 1) * 6.0) / halls
-			for k: int in halls:
-				var s := Vector3(hw, _rng.randf_range(hr.x, hr.y), inner.size.y - 4.0)
-				_building(s, Vector2(inner.position.x + hw * 0.5 + k * (hw + 6.0), inner.get_center().y), true, style_name, st)
-		"slab":
-			var slabs := 2 if inner.size.y > 45.0 else 1
-			for k: int in slabs:
-				var s := Vector3(inner.size.x * 0.8, _rng.randf_range(hr.x, hr.y), 13.0)
-				var z := inner.get_center().y if slabs == 1 else inner.position.y + 8.0 + k * (inner.size.y - 16.0)
-				_building(s, Vector2(inner.get_center().x, z), true, style_name, st)
-
-
-## face : côté de la rue (-1/+1) le long de l'axe perpendiculaire à la rangée.
-func _lot_row(a: float, b: float, band: float, depth: float, along_x: bool, st: Dictionary, style_name: String, face: int) -> void:
-	var lot: Vector2 = st["lot"]
-	var hr: Vector2 = st["h"]
-	var pos := a
-	while b - pos > 1.0:
-		var w := _rng.randf_range(lot.x, lot.y)
-		if b - pos - w < lot.x:
-			w = b - pos
-		var s := Vector3(w, _rng.randf_range(hr.x, hr.y), depth) if along_x else Vector3(depth, _rng.randf_range(hr.x, hr.y), w)
-		var c := Vector2(pos + w * 0.5, band + depth * 0.5) if along_x else Vector2(band + depth * 0.5, pos + w * 0.5)
-		var side := 0 # les rangées est-ouest tiennent les angles : leur pignon donne sur la rue nord-sud
-		if along_x and pos == a:
-			side = -1
-		elif along_x and b - pos - w < 0.01:
-			side = 1
-		_building(s, c, along_x, style_name, st, face, side)
-		pos += w
-
-
-func _building(s: Vector3, c: Vector2, ridge_x: bool, style_name: String, st: Dictionary, face: int = 0, side: int = 0) -> void:
-	var wall: String = (st["walls"] as Array)[_rng.randi() % (st["walls"] as Array).size()]
-	var mat := _facade_material(style_name, wall)
-	var tv: float = profile["tint_var"]
-	var tint := Color(1.0 + _rng.randf_range(-tv, tv), 1.0 + _rng.randf_range(-tv, tv) * 0.8, 1.0 + _rng.randf_range(-tv, tv) * 0.6, _rng.randf_range(0.01, 1.0))
-	_batch_box("bld_" + style_name + wall, s, Vector3(c.x, SIDEWALK_H + s.y * 0.5, c.y), mat, true, tint)
-	if _cornice_mat == null:
-		_cornice_mat = Assets.surface("pierre", 4.0, (profile["stone"] as Color) / 0.74, {"local_jitter": 1.0})
-	var top := SIDEWALK_H + s.y
-	_batch_box("cornice", Vector3(s.x + 0.16, 0.35, s.z + 0.16), Vector3(c.x, top - 0.2, c.y), _cornice_mat, false)
-	var roof_h: float = st["roof_h"]
-	_roof_clutter(s, c, top, roof_h, ridge_x)
-	if face != 0:
-		_street_details(s, c, Vector3(0.0, 0.0, face) if ridge_x else Vector3(face, 0.0, 0.0), st)
-	if side != 0:
-		_street_details(s, c, Vector3(side, 0.0, 0.0), st)
-	if roof_h > 0.0:
-		var mansard: bool = profile["roof_kind"] == "mansard" and st["kind"] == "perimeter"
-		var length := s.x if ridge_x else s.z
-		var width := s.z if ridge_x else s.x
-		var basis := Basis(Vector3.UP, 0.0 if ridge_x else PI * 0.5) * Basis.from_scale(Vector3(length, roof_h, width))
-		_batch("roof_mansard" if mansard else "roof", _mansard if mansard else _gable, _roof_material(), Transform3D(basis, Vector3(c.x, SIDEWALK_H + s.y + roof_h * 0.5, c.y)))
-		if mansard:
-			_dormers(length, width, c, top, roof_h, ridge_x)
-	building_count += 1
-
-
-## Côté rue, en vrais modèles : corniche, bandeau, balcons et garde-corps de fonte, encadrements de baies,
-## porte cochère, store banne. Les cotes reprennent celles du shader de façade.
-func _street_details(s: Vector3, c: Vector2, n: Vector3, st: Dictionary) -> void:
-	var f := Basis(Vector3.UP, atan2(n.x, n.z)) # repère local : +z sort de la façade
-	var w := s.z if n.x != 0.0 else s.x
-	var half := (s.x if n.x != 0.0 else s.z) * 0.5
-	var base := Transform3D(f, Vector3(c.x, SIDEWALK_H, c.y) + n * half)
-	var fc: Dictionary = st["facade"]
-	var gh: float = fc.get("ground_h", 4.2)
-	var fh: float = fc.get("floor_h", 3.1)
-	var haussmann: bool = fc.get("balconies", false)
-	var metres := maxi(roundi(w), 1)
-	var step := w / metres
-	for k: int in metres:
-		var x := (k + 0.5) * step - w * 0.5
-		_prop("corniche", base * Transform3D(Basis.from_scale(Vector3(step, 1.0, 1.0)), Vector3(x, s.y - 0.5, 0.0)), MID, _cornice_mat)
-	_prop("bandeau", base * Transform3D(Basis.from_scale(Vector3(w, 1.0, 1.0)), Vector3(0.0, gh - 0.2, 0.0)), MID, _cornice_mat)
-	var bays := maxi(int(w / float(fc["bay"])), 1)
-	var bw := w / bays
-	var win := Vector2(bw * float(fc.get("window_w", 0.45)), fh * float(fc.get("window_h", 0.58)))
-	var shutter: Material = _shutters[_rng.randi() % _shutters.size()] if not _shutters.is_empty() and not haussmann and _rng.randf() < 0.85 else null
-	for fi: int in int((s.y - gh) / fh):
-		var y := gh + fi * fh
-		var gallery: bool = haussmann and (fi == 1 or fi == 4) and y + 1.5 < s.y
-		if gallery:
-			for k: int in metres:
-				var x := (k + 0.5) * step - w * 0.5
-				var wide := Basis.from_scale(Vector3(step, 1.0, 1.0))
-				_prop("balcon", base * Transform3D(wide, Vector3(x, y, 0.0)), MID, _cornice_mat)
-				_prop("garde_corps", base * Transform3D(wide, Vector3(x, y + 0.14, 0.60)), NEAR)
-		for b: int in bays:
-			var foot := Vector3((b + 0.5) * bw - w * 0.5, y + 0.45 * fh - win.y * 0.5, 0.0)
-			_prop("encadrement", base * Transform3D(Basis.from_scale(Vector3(win.x, win.y, 1.0)), foot), NEAR, _cornice_mat)
-			if shutter != null:
-				_prop("volet", base * Transform3D(Basis.from_scale(Vector3(win.x, win.y, 1.0)), foot), NEAR, shutter)
-			if not gallery:
-				_prop("garde_corps", base * Transform3D(Basis.from_scale(Vector3(win.x, 0.55, 1.0)), foot + Vector3(0.0, 0.05, 0.03)), NEAR)
-	if fc.get("shopfronts", false):
-		_prop("porte", base * Transform3D(Basis.from_scale(Vector3(minf(bw * 0.86 / 2.1, 1.05), (gh - 0.95) / 3.44, 1.0)), Vector3(bw * 0.5 - w * 0.5, 0.0, 0.17)), NEAR)
-		if _rng.randf() < 0.45:
-			_prop("store", base * Transform3D(Basis.from_scale(Vector3(w - bw - 0.3, 1.0, 1.0)), Vector3(bw * 0.5, gh - 0.95, 0.02)), MID, _awning_mats[_rng.randi() % _awning_mats.size()])
-		if w > 9.0 and _rng.randf() < 0.3: # terrasse de café contre la devanture
-			for k: int in int((w - bw - 2.0) / 2.1):
-				_prop("terrasse", base * Transform3D(Basis(Vector3.UP, _rng.randf_range(-0.15, 0.15)), Vector3(bw - w * 0.5 + 1.4 + k * 2.1, 0.0, 0.55)), NEAR)
-
-
-static func _awning(color: Color) -> StandardMaterial3D:
-	var m := ProcMesh.material(color, 0.9)
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return m
-
-
-## Lucarnes de pierre à toit cintré, régulières sur les deux brisis du toit mansardé.
-func _dormers(length: float, width: float, c: Vector2, top: float, _roof_h: float, ridge_x: bool) -> void:
-	var count := int(length / 2.9)
-	for side: float in [-1.0, 1.0]:
-		var n := Vector3(0.0, 0.0, side) if ridge_x else Vector3(side, 0.0, 0.0)
-		var base := Transform3D(Basis(Vector3.UP, atan2(n.x, n.z)), Vector3(c.x, top + 0.25, c.y) + n * (width * 0.5 - 0.35))
-		for k: int in count:
-			_prop("lucarne", base * Transform3D(Basis(), Vector3(((k + 0.5) / count - 0.5) * length, 0.0, 0.0)), MID + 120.0)
-
-
-## Silhouettes de toits : cheminées sur les toits pentus ; climatiseurs, cage d'escalier et antenne
-## sur les toits plats.
-func _roof_clutter(s: Vector3, c: Vector2, top: float, roof_h: float, ridge_x: bool) -> void:
-	var length := s.x if ridge_x else s.z
-	var along := Vector2(1.0, 0.0) if ridge_x else Vector2(0.0, 1.0)
-	if roof_h > 0.0:
-		for k: int in maxi(int(length / 7.0), 1):
-			var t := (k + 0.5) / maxi(int(length / 7.0), 1) - 0.5
-			var p := c + along * t * length * 0.85 + along.orthogonal() * _rng.randf_range(-0.8, 0.8)
-			_prop("souche", Transform3D(Basis(Vector3.UP, 0.0 if ridge_x else PI * 0.5).scaled(Vector3(1.0, (roof_h + 1.4) / 3.1, 1.0)), Vector3(p.x, top, p.y)), 500.0)
-		if _rng.randf() < 0.5:
-			_prop("antenne", Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), Vector3(c.x, top + roof_h - 0.2, c.y)), MID)
+				busy += 1
+	_timer -= delta
+	if _timer > 0.0 and added == 0:
 		return
-	for k: int in _rng.randi_range(1, 3):
-		var p := c + Vector2(_rng.randf_range(-0.35, 0.35) * s.x, _rng.randf_range(-0.35, 0.35) * s.z)
-		_prop("clim", Transform3D(Basis(), Vector3(p.x, top, p.y)), 400.0)
-	if _rng.randf() < 0.5:
-		var p := c + Vector2(_rng.randf_range(-0.3, 0.3) * s.x, _rng.randf_range(-0.3, 0.3) * s.z)
-		_batch_box("roof_stair", Vector3(2.6, 2.4, 3.0), Vector3(p.x, top + 1.2, p.y), _cornice_mat, false)
-	if _rng.randf() < 0.4:
-		var p := c + Vector2(_rng.randf_range(-0.4, 0.4) * s.x, _rng.randf_range(-0.4, 0.4) * s.z)
-		_prop("antenne", Transform3D(Basis(), Vector3(p.x, top, p.y)), 400.0)
+	_timer = 0.2
+	var world := get_parent() as World
+	var here := Vector2(position.x, position.z)
+	var eyes: Array[Vector2] = []
+	var feet: Array[Vector2] = []
+	for e: Vector3 in world.eyes():
+		if bounds().grow(VIEW + 200.0).has_point(Vector2(e.x, e.z)):
+			eyes.append(Vector2(e.x, e.z) - here)
+	for n: Node in get_tree().get_nodes_in_group(&"needs_ground"): # joueur, fuyard, voiture de mission : il leur faut un sol
+		var at := Vector2((n as Node3D).global_position.x, (n as Node3D).global_position.z)
+		if bounds().grow(CLOSE).has_point(at):
+			feet.append(at - here)
+	if eyes.is_empty() and feet.is_empty():
+		for b: Block in _blocks:
+			_drop(b, 0)
+			_drop(b, 1)
+		return
+	var best: Array = [[INF, null, 0]] # les plus pressés d'abord ; les collisions passent avant le lointain
+	for b: Block in _blocks:
+		var d := INF
+		for e: Vector2 in eyes:
+			d = minf(d, _gap(b.rect, e))
+		var close := d
+		for f: Vector2 in feet:
+			close = minf(close, _gap(b.rect, f) + 200.0)
+		if d < VIEW and b.nodes[0] == null and b.tasks[0] < 0:
+			best.append([d + 60.0, b, 0])
+		elif d > VIEW + 200.0:
+			_drop(b, 0)
+		if close < CLOSE and b.nodes[1] == null and b.tasks[1] < 0:
+			best.append([close, b, 1])
+		elif close > CLOSE + 100.0:
+			_drop(b, 1)
+	if busy < MAX_TASKS and best.size() > 1:
+		best.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
+		for k: int in mini(MAX_TASKS - busy, best.size() - 1):
+			var b: Block = best[k][1]
+			var level: int = best[k][2]
+			b.tasks[level] = WorkerThreadPool.add_task(_build.bind(b, level))
 
 
-func _park(r: Rect2) -> void:
-	var grass := Assets.surface("herbe", 4.0, Color(1.15, 1.0, 0.95))
-	var c := r.get_center()
-	_batch_box("lawn", Vector3(r.size.x - 6.0, 0.06, r.size.y - 6.0), Vector3(c.x, SIDEWALK_H + 0.03, c.y), grass, false)
-	for k: int in _rng.randi_range(6, 12):
-		_tree(Vector3(_rng.randf_range(r.position.x + 5.0, r.end.x - 5.0), SIDEWALK_H, _rng.randf_range(r.position.y + 5.0, r.end.y - 5.0)))
-	for k: int in 4:
-		var at := c + Vector2(cos(k * PI * 0.5), sin(k * PI * 0.5)) * 8.0
-		_prop("banc", Transform3D(Basis(Vector3.UP, PI * 0.5 - k * PI * 0.5), Vector3(at.x, SIDEWALK_H + 0.05, at.y)), MID)
+static func _gap(r: Rect2, p: Vector2) -> float:
+	return p.distance_to(p.clamp(r.position, r.end))
 
 
-## Panneaux d'entrée de ville sur les quatre côtés, ligne verte peinte au sol (Nantes).
-func _city_signs() -> void:
-	var white := ProcMesh.material(Color(0.82, 0.82, 0.8), 0.45)
-	var red := ProcMesh.material(Color(0.6, 0.03, 0.03), 0.45)
-	var mid := size * 0.5 + 14.0
-	for e: Array in [[Vector2(mid, 4.0), PI], [Vector2(mid, size - 4.0), 0.0], [Vector2(4.0, mid), -PI * 0.5], [Vector2(size - 4.0, mid), PI * 0.5]]:
-		var p: Vector2 = e[0]
-		if is_water(p):
-			continue
-		var f := Transform3D(Basis(Vector3.UP, float(e[1])), Vector3(p.x, 0.0, p.y))
-		_batch("panneau_rouge", _unit_box, red, f * Transform3D(Basis.from_scale(Vector3(3.0, 0.95, 0.05)), Vector3(0.0, 2.1, 0.0)))
-		_batch("panneau_blanc", _unit_box, white, f * Transform3D(Basis.from_scale(Vector3(2.84, 0.79, 0.07)), Vector3(0.0, 2.1, 0.0)))
-		for side: float in [-1.1, 1.1]:
-			_batch("panneau_pied", _unit_box, _dark, f * Transform3D(Basis.from_scale(Vector3(0.08, 2.1, 0.08)), Vector3(side, 1.05, -0.06)))
-		sign_text(String(profile["sign"]), f * Vector3(0.0, 2.1, 0.045), float(e[1]), 0.3, Color(0.02, 0.02, 0.02))
-	if profile.get("green_line", false):
-		var paint := ProcMesh.material(Color(0.08, 0.5, 0.12), 0.7)
-		var k := street_x(6) + 3.0
-		_batch_box("ligne_verte", Vector3(0.18, 0.012, street_x(blocks) - ring), Vector3(k, 0.012, size * 0.5), paint, false)
-		_batch_box("ligne_verte", Vector3(street_x(blocks) - ring, 0.012, 0.18), Vector3(size * 0.5, 0.012, street_x(5) + 3.0), paint, false)
+## Charge tout de suite (moins d'une seconde) le sol sous un point, ou avec `view` tout ce qu'on en voit.
+func load_now(at: Vector3, view: bool = false) -> void:
+	var p := Vector2(at.x - position.x, at.z - position.z)
+	for b: Block in _blocks:
+		for level: int in 2:
+			var reach := (CLOSE if level == 1 else VIEW) if view else (60.0 if level == 1 else -1.0)
+			if b.nodes[level] == null and _gap(b.rect, p) < reach:
+				if b.tasks[level] < 0:
+					_build(b, level)
+				_attach(b, level)
 
 
-## Texte peint sur un panneau ou une enseigne ; `height` = hauteur des capitales en mètres.
-func sign_text(text: String, at: Vector3, yaw: float, height: float, color: Color, glow: bool = false) -> void:
-	var l := Label3D.new()
-	l.text = text
-	l.font_size = 64
-	l.pixel_size = height / 46.0
-	l.outline_size = 0
-	l.modulate = color
-	l.shaded = not glow
-	l.double_sided = false
-	l.position = at
-	l.rotation.y = yaw
-	l.visibility_range_end = 400.0
-	add_child(l)
+## Le sol est-il chargé sous ce point ? Sans lui, piétons et voitures attendent sur place.
+func is_solid(at: Vector3) -> bool:
+	var p := Vector2(at.x - position.x, at.z - position.z)
+	var b: Block = _grid.get(Vector2i((p / CHUNK).floor()))
+	return b == null or b.nodes[1] != null
 
 
-# --- Mobilier urbain -----------------------------------------------------------------------------
-
-## Lampadaires sur tout le pourtour, arbres d'alignement sur les boulevards, colonnes Morris à Paris.
-func _furnish(r: Rect2, i: int, j: int) -> void:
-	var every: int = profile["tree_every"]
-	var edges := [ # [début, fin, axe x ?, coordonnée fixe vers l'intérieur, rue bordante]
-		[r.position.x, r.end.x, true, r.position.y + 0.7, j, Vector3.FORWARD], [r.position.x, r.end.x, true, r.end.y - 0.7, j + 1, Vector3.BACK],
-		[r.position.y, r.end.y, false, r.position.x + 0.7, i, Vector3.LEFT], [r.position.y, r.end.y, false, r.end.x - 0.7, i + 1, Vector3.RIGHT]]
-	for e: Array in edges:
-		var a: float = e[0]
-		var b: float = e[1]
-		var fixed: float = e[3]
-		var horizontal: bool = e[2]
-		var t := a + 4.0
-		while t < b - 3.0:
-			_lamp(Vector3(t, SIDEWALK_H, fixed) if horizontal else Vector3(fixed, SIDEWALK_H, t), e[5] as Vector3)
-			t += 26.0
-		_street_furniture(a, b, horizontal, fixed, e[5] as Vector3)
-		if street >= 12.0: # en dessous, la file garée mordrait sur la voie de circulation
-			var out: Vector3 = e[5]
-			_parked_cars(a, b, horizontal, fixed + (out.z if horizontal else out.x) * 0.7, out)
-		if int(e[4]) % every == 0:
-			var inset := 1.2 if fixed - (r.position.y if horizontal else r.position.x) < 1.0 else -1.2
-			t = a + 9.0
-			while t < b - 6.0:
-				_tree(Vector3(t, SIDEWALK_H, fixed + inset) if horizontal else Vector3(fixed + inset, SIDEWALK_H, t))
-				t += 9.0
-	if profile.get("morris", false) and _rng.randf() < 0.25:
-		var p := Vector3(r.position.x + 2.0, SIDEWALK_H, r.position.y + 2.0)
-		_prop("morris", Transform3D(Basis(), p), 400.0)
-		add_collider(ProcMesh.box_shape(Vector3(1.4, 4.0, 1.4)), Transform3D(Basis(), p + Vector3.UP * 2.0))
+func _attach(b: Block, level: int) -> void:
+	if b.tasks[level] >= 0:
+		WorkerThreadPool.wait_for_task_completion(b.tasks[level])
+		b.tasks[level] = -1
+	b.nodes[level] = b.built[level]
+	b.built[level] = null
+	add_child(b.nodes[level])
 
 
-## Petit mobilier entre les lampadaires, côté chaussée : le milieu du trottoir reste libre pour les passants.
-func _street_furniture(a: float, b: float, horizontal: bool, fixed: float, out: Vector3) -> void:
-	var f := Basis(Vector3.UP, atan2(out.x, out.z))
-	var t := a + 7.0
-	var shelter := _rng.randf() < 0.22
-	while t < b - 6.0:
-		var p := Vector3(t, SIDEWALK_H, fixed) if horizontal else Vector3(fixed, SIDEWALK_H, t)
-		if fmod(t - a - 4.0, 26.0) > 3.0 and fmod(t - a - 4.0, 26.0) < 23.0:
-			if shelter:
-				shelter = false
-				_prop("abribus", Transform3D(f, p + out * 0.02), MID)
-				add_collider(ProcMesh.box_shape(Vector3(4.0, 2.4, 0.15)), Transform3D(f, p - out * 0.62 + Vector3.UP * 1.2))
-			else:
-				var pick := _rng.randi() % 11
-				var item: String = ["poubelle", "potelet", "banc", "boite_lettres", "horodateur", "armoire", "scooter", "potelet", "potelet", "", ""][pick]
-				if item == "potelet":
-					for k: int in 4:
-						var q := p + (Vector3.RIGHT if horizontal else Vector3.BACK) * (k * 1.4 - 2.1) + out * 0.25
-						_prop("potelet", Transform3D(f, q), NEAR)
-				elif item != "":
-					var turn := Basis(Vector3.UP, PI * 0.5) if item == "scooter" else Basis(Vector3.UP, PI if item in ["horodateur", "armoire", "boite_lettres", "poubelle"] else 0.0)
-					_prop(item, Transform3D(f * turn, p + out * 0.1), NEAR + 40.0)
-					if item in ["armoire", "boite_lettres", "banc"]:
-						add_collider(ProcMesh.box_shape(Vector3(1.4 if item != "boite_lettres" else 0.5, 1.0, 0.5)), Transform3D(f, p + out * 0.1 + Vector3.UP * 0.5))
-		t += _rng.randf_range(6.0, 9.5)
+func _drop(b: Block, level: int) -> void:
+	if b.nodes[level] != null:
+		b.nodes[level].queue_free()
+		b.nodes[level] = null
 
 
-## Voitures garées le long du trottoir : mêmes modèles que la circulation, version allégée au loin, avec collision.
-func _parked_cars(a: float, b: float, horizontal: bool, curb: float, out: Vector3) -> void:
-	var t := a + 9.0
-	while t < b - 9.0:
-		var p := (Vector3(t, 0.0, curb) if horizontal else Vector3(curb, 0.0, t)) + out * 1.08
-		if _rng.randf() < 0.62 and not is_water(Vector2(p.x, p.z)) and not is_clear(Vector2(p.x, p.z)):
-			var yaw := (PI * 0.5 if horizontal else 0.0) + (PI if _rng.randf() < 0.5 else 0.0) + _rng.randf_range(-0.03, 0.03)
-			var xf := Transform3D(Basis(Vector3.UP, yaw), p)
-			parked_car(xf)
-		t += _rng.randf_range(5.7, 7.0)
+func _build(b: Block, level: int) -> void:
+	var f := FileAccess.open(_file, FileAccess.READ)
+	f.seek(_data_start + b.offset)
+	var data: Dictionary = bytes_to_var(f.get_buffer(b.bytes).decompress(b.plain, FileAccess.COMPRESSION_DEFLATE))
+	var root := Node3D.new()
+	if level == 0:
+		_build_view(root, data)
+	else:
+		_build_close(root, data, b)
+	b.built[level] = root
 
 
-## Voiture garée (décor) : roues au sol à la hauteur de l'origine de `xf`.
-func parked_car(xf: Transform3D) -> void:
-	var kind: StringName = Traffic.KIND_MIX[_rng.randi() % Traffic.KIND_MIX.size()]
+# --- Vue : murs, toits, sols, eau ----------------------------------------------------------------
+
+func _surface(root: Node3D, arrays: Array, mat: Material, shadow: int, flags: int = 0) -> void:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	var mi := ProcMesh.part(root, mesh, Vector3.ZERO, mat)
+	mi.cast_shadow = shadow
+
+
+func _build_view(root: Node3D, data: Dictionary) -> void:
+	var w: PackedFloat32Array = data["walls"]
+	var count := w.size() / 10
+	if count > 0:
+		var v := PackedVector3Array()
+		var n := PackedVector3Array()
+		var uv := PackedVector2Array()
+		var uv2 := PackedVector2Array()
+		var tint := PackedColorArray()
+		var custom := PackedFloat32Array()
+		var idx := PackedInt32Array()
+		for i: int in count:
+			var o := i * 10
+			var a := Vector2(w[o], w[o + 1])
+			var b := Vector2(w[o + 2], w[o + 3])
+			var y0 := w[o + 4]
+			var y1 := w[o + 5]
+			var length := a.distance_to(b)
+			var out := Vector3(b.y - a.y, 0.0, a.x - b.x) / length
+			v.append_array([Vector3(b.x, y0, b.y), Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y), Vector3(a.x, y0, a.y)])
+			n.append_array([out, out, out, out])
+			var top := y1 - SIDEWALK_H
+			var foot := y0 - SIDEWALK_H
+			uv.append_array([Vector2(0.0, foot), Vector2(0.0, top), Vector2(length, top), Vector2(length, foot)])
+			var dim := Vector2(length, top)
+			uv2.append_array([dim, dim, dim, dim])
+			var c := _wall_color(int(w[o + 8]))
+			c.a = w[o + 9]
+			tint.append_array([c, c, c, c])
+			var code := int(w[o + 6])
+			for k: int in 4:
+				custom.append_array([float(code >> 4), float(code & 15), w[o + 7], 0.0])
+			var q := i * 4
+			idx.append_array([q, q + 1, q + 2, q, q + 2, q + 3])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = v
+		arrays[Mesh.ARRAY_NORMAL] = n
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2
+		arrays[Mesh.ARRAY_COLOR] = tint
+		arrays[Mesh.ARRAY_CUSTOM0] = custom
+		arrays[Mesh.ARRAY_INDEX] = idx
+		_surface(root, arrays, _wall_mat, SHADOWS, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	var ground: Dictionary = data["ground"]
+	var solid := _Soup.new()
+	for kind: String in ground:
+		if GROUNDS.has(kind):
+			var look: Array = _pavement if kind == "trottoir" else GROUNDS[kind]
+			solid.add(ground[kind], _packed(look[1], int(look[0])))
+	_soup(root, solid, _ground_mat, NO_SHADOW)
+	var roofs: Dictionary = data["roofs"]
+	var top := _Soup.new()
+	for kind: String in roofs:
+		top.add(roofs[kind], _packed(ROOFS[kind][1], int(ROOFS[kind][0])))
+	_soup(root, top, _ground_mat, SHADOWS)
+	var road := _Soup.new()
+	if ground.has("route"):
+		road.add(ground["route"], Color(0.0, 0.0, 0.0))
+	if ground.has("marquage"):
+		road.add(ground["marquage"], Color(1.0, 0.0, 0.0))
+	_soup(root, road, _road_mat, NO_SHADOW)
+	if ground.has("eau"):
+		var water := _Soup.new()
+		water.add(ground["eau"], Color.WHITE)
+		_soup(root, water, _water_mats[_level], NO_SHADOW)
+
+
+static func _wall_color(code: int) -> Color:
+	return Color((code & 255) / 125.0, ((code >> 8) & 255) / 125.0, (code >> 16) / 125.0)
+
+
+static func _packed(c: Color, layer: int) -> Color:
+	return Color(c.r / 1.25, c.g / 1.25, c.b / 1.25, layer / 255.0)
+
+
+## Triangles de plusieurs natures réunis dans un seul maillage, distingués par la couleur des sommets.
+class _Soup extends RefCounted:
+	var v := PackedVector3Array()
+	var c := PackedColorArray()
+	var i := PackedInt32Array()
+
+	func add(part: Array, color: Color) -> void:
+		var base := v.size()
+		v.append_array(part[0] as PackedVector3Array)
+		var tint := PackedColorArray()
+		tint.resize((part[0] as PackedVector3Array).size())
+		tint.fill(color)
+		c.append_array(tint)
+		if base == 0:
+			i = part[1]
+			return
+		for k: int in part[1] as PackedInt32Array:
+			i.append(base + k)
+
+
+func _soup(root: Node3D, s: _Soup, mat: Material, shadow: int) -> void:
+	if s.i.is_empty():
+		return
+	var up := PackedVector3Array()
+	up.resize(s.v.size())
+	up.fill(Vector3.UP)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = s.v
+	arrays[Mesh.ARRAY_NORMAL] = up
+	arrays[Mesh.ARRAY_COLOR] = s.c
+	arrays[Mesh.ARRAY_INDEX] = s.i
+	_surface(root, arrays, mat, shadow)
+
+
+# --- Près : collisions, mobilier, détails --------------------------------------------------------
+
+## Instances en attente, par lot puis par cellule ; écrites d'un bloc dans le tampon des MultiMesh.
+class _Out extends RefCounted:
+	var lots: Dictionary = {}
+	var rng := RandomNumberGenerator.new()
+
+	func put(key: String, xf: Transform3D, custom: Color = Color(0.0, 0.0, 0.0, -1.0)) -> void:
+		var cell: float = CityGenerator._lots[key]["cell"]
+		var k := Vector2i(int(xf.origin.x / cell), int(xf.origin.z / cell))
+		if not lots.has(key):
+			lots[key] = {}
+		var cells: Dictionary = lots[key]
+		if not cells.has(k):
+			cells[k] = PackedVector4Array()
+		var b := xf.basis
+		var o := xf.origin
+		cells[k].append(Vector4(b.x.x, b.y.x, b.z.x, o.x)) # en place : une variable typée ferait une copie à chaque ajout
+		cells[k].append(Vector4(b.x.y, b.y.y, b.z.y, o.y))
+		cells[k].append(Vector4(b.x.z, b.y.z, b.z.z, o.z))
+		if custom.a >= 0.0:
+			cells[k].append(Vector4(custom.r, custom.g, custom.b, custom.a))
+
+
+func _build_close(root: Node3D, data: Dictionary, b: Block) -> void:
+	var body := StaticBody3D.new()
+	root.add_child(body)
+	var faces := PackedVector3Array()
+	var ground: Dictionary = data["ground"]
+	for kind: String in ground:
+		if kind != "marquage" and kind != "eau":
+			var v: PackedVector3Array = ground[kind][0]
+			for i: int in ground[kind][1] as PackedInt32Array:
+				faces.append(v[i])
+	var out := _Out.new()
+	out.rng.seed = b.offset
+	var w: PackedFloat32Array = data["walls"]
+	for i: int in w.size() / 10:
+		var o := i * 10
+		var p := Vector3(w[o], w[o + 4], w[o + 1])
+		var q := Vector3(w[o + 2], w[o + 4], w[o + 3])
+		if p.y < 4.0:
+			var up := Vector3.UP * (w[o + 5] - w[o + 4])
+			faces.append_array([q, q + up, p + up, q, p + up, p])
+		if int(w[o + 7]) & 1 == 0:
+			_details(out, w, o)
+	if not faces.is_empty():
+		var shape := ConcavePolygonShape3D.new()
+		shape.backface_collision = true
+		shape.set_faces(faces)
+		ProcMesh.add_shape(body, shape, Transform3D.IDENTITY)
+	b.lamps = PackedVector3Array()
+	var props: Dictionary = data["props"]
+	for kind: String in props:
+		_furniture(out, body, kind, props[kind], b)
+	for key: String in out.lots:
+		var lot: Dictionary = _lots[key]
+		var cell: float = lot["cell"]
+		for c: Vector2i in out.lots[key]:
+			var rows: PackedVector4Array = out.lots[key][c]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = lot["custom"]
+			mm.mesh = lot["mesh"]
+			mm.instance_count = rows.size() / (4 if lot["custom"] else 3)
+			mm.buffer = rows.to_byte_array().to_float32_array()
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = lot["mat"]
+			mmi.cast_shadow = lot["shadow"]
+			mmi.custom_aabb = AABB(Vector3(c.x * cell - 3.0, 0.0, c.y * cell - 3.0), Vector3(cell + 6.0, 45.0, cell + 6.0))
+			mmi.visibility_range_begin = lot["near"]
+			mmi.visibility_range_end = lot["far"]
+			root.add_child(mmi)
+
+
+func _furniture(out: _Out, body: StaticBody3D, kind: String, list: PackedFloat32Array, b: Block) -> void:
+	for i: int in range(0, list.size(), 5):
+		var p := Vector3(list[i], list[i + 1], list[i + 2])
+		var turn := Basis(Vector3.UP, list[i + 3])
+		var scale := list[i + 4]
+		var xf := Transform3D(turn, p)
+		match kind:
+			"voiture":
+				_parked_car(out, body, xf)
+				continue
+			"arbre":
+				var id: String = "arbre_a" if out.rng.randf() < 0.5 else "arbre_b"
+				xf = Transform3D(turn.scaled(Vector3.ONE * scale), p)
+				for part: String in ["_bois", "_tronc", "_feuilles", "_ombre", "_loin"]:
+					out.put(id + part, xf)
+			"feu":
+				out.put("feu", xf)
+				for color: int in 3: # 0 vert (bas), 1 orange, 2 rouge (haut)
+					out.put("feu_%d_%d" % [int(scale), color], xf)
+			"lampadaire":
+				out.put("lampadaire", xf)
+				b.lamps.append(to_global_fast(p + turn.z + Vector3.UP * 5.2))
+			"haie", "muret", "grillage":
+				out.put(kind, xf)
+			"but":
+				out.put("but", xf)
+			"souche":
+				out.put("souche", Transform3D(turn.scaled(Vector3(1.0, 0.62, 1.0)), p))
+			"scooter":
+				out.put(kind, Transform3D(turn * Basis(Vector3.UP, PI * 0.5), p))
+			"horodateur", "armoire", "boite_lettres", "poubelle":
+				out.put(kind, Transform3D(turn * Basis(Vector3.UP, PI), p))
+			"potelet":
+				for k: int in 3:
+					out.put(kind, xf * Transform3D(Basis(), Vector3(k * 1.4 - 1.4, 0.0, 0.1)))
+			_:
+				out.put(kind, xf)
+		if SOLID.has(kind):
+			var s: Array = SOLID[kind]
+			ProcMesh.add_shape(body, ProcMesh.box_shape(s[0]), xf.orthonormalized() * Transform3D(Basis(), Vector3(0.0, float(s[1]), 0.0)))
+
+
+func to_global_fast(p: Vector3) -> Vector3:
+	return p + Vector3(profile["origin"].x, 0.0, profile["origin"].y) # utilisable hors du fil principal
+
+
+func _parked_car(out: _Out, body: StaticBody3D, xf: Transform3D) -> void:
+	var kind: StringName = Traffic.KIND_MIX[out.rng.randi() % Traffic.KIND_MIX.size()]
 	var spec: Dictionary = Vehicle.KINDS[kind]
-	var paint: Color = Traffic.PAINTS[_rng.randi() % Traffic.PAINTS.size()]
-	paint.a = _rng.randf_range(0.3, 1.0) # saleté
-	for part: String in ["caisse", "details", "habitacle"]:
-		_batch("%s_%s" % [kind, part], _parked_mesh(kind, part), null, xf, paint, 0.0, 75.0, NO_SHADOW)
-	_batch("%s_ombre" % kind, _parked_mesh(kind, "loin"), null, xf, paint, 0.0, 75.0, SHADOW_ONLY)
-	_batch("%s_loin" % kind, _parked_mesh(kind, "loin"), null, xf, paint, 75.0, 520.0, NO_SHADOW)
+	var paint: Color = Traffic.PAINTS[out.rng.randi() % Traffic.PAINTS.size()]
+	paint.a = out.rng.randf_range(0.3, 1.0) # saleté
+	for part: String in ["caisse", "details", "habitacle", "ombre", "loin"]:
+		out.put("%s_%s" % [kind, part], xf, paint)
 	var axles: Vector2 = spec["axles"]
-	var track: float = spec["track"]
 	for w: int in 4:
 		var side := 1.0 if w % 2 == 0 else -1.0
-		_batch("%s_roue" % kind, Assets.mesh("cars/" + kind, "roue"), null, xf * Transform3D(Basis(Vector3.UP, 0.0 if side > 0.0 else PI), Vector3(track * side, float(spec["r"]), axles.x if w < 2 else axles.y)), Color.WHITE, 0.0, 75.0, NO_SHADOW)
+		out.put("%s_roue" % kind, xf * Transform3D(Basis(Vector3.UP, 0.0 if side > 0.0 else PI), Vector3(float(spec["track"]) * side, float(spec["r"]), axles.x if w < 2 else axles.y)))
 	var box: Vector3 = spec["size"]
-	add_collider(ProcMesh.box_shape(box), xf.translated_local(Vector3(0.0, 0.25 + box.y * 0.5, 0.0)))
+	ProcMesh.add_shape(body, ProcMesh.box_shape(box), xf.translated_local(Vector3(0.0, 0.25 + box.y * 0.5, 0.0)))
+
+
+## Côté rue, en vrais modèles : corniche, bandeau, balcons, encadrements, volets, portes, stores, loggias.
+## Mêmes travées que murs.gdshader.
+func _details(out: _Out, w: PackedFloat32Array, o: int) -> void:
+	var a := Vector2(w[o], w[o + 1])
+	var b := Vector2(w[o + 2], w[o + 3])
+	var width := a.distance_to(b)
+	var style := int(w[o + 6]) >> 4
+	var flags := int(w[o + 7])
+	var on_street := flags & 4 != 0
+	var st: Dictionary = STYLES[style]
+	var id: String = st["id"]
+	var old := style <= 2
+	if width < 2.0 or not (old and on_street or id in ["cite", "pavillon"] or (id == "recent" and on_street)):
+		return
+	var height := w[o + 5] - SIDEWALK_H
+	var normal := Vector3(b.y - a.y, 0.0, a.x - b.x) / width
+	var base := Transform3D(Basis(Vector3.UP, atan2(normal.x, normal.z)), Vector3((a.x + b.x) * 0.5, SIDEWALK_H, (a.y + b.y) * 0.5)) # +z sort de la façade
+	var gh: float = st["ground"]
+	var fh: float = st["floor"]
+	var bays := maxi(int(width / float(st["bay"])), 1)
+	var bw := width / bays
+	var win := Vector2(bw * float(st["w"]), fh * float(st["h"]))
+	var floors := int((height - gh) / fh)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(w[o + 9] * 1000.0) # tous les pans d'un même immeuble se ressemblent
+	var pick := rng.randf()
+	if old:
+		_old_street(out, base, width, height, gh, fh, bays, bw, win, floors, id == "haussmann", flags & 2 != 0, pick)
+		return
+	if id == "pavillon":
+		var shutter := "volet_%d" % (int(pick * 97.0) % SHUTTERS.size())
+		var door := on_street and width > 5.0
+		for bay: int in bays:
+			var x := (bay + 0.5) * bw - width * 0.5
+			if door and bay == bays / 2:
+				out.put("porte_pav", base * Transform3D(Basis.from_scale(Vector3(1.2, 1.0, 1.0)), Vector3(x, 0.05, 0.0)))
+				continue
+			for f: int in floors:
+				out.put(shutter, base * Transform3D(Basis.from_scale(Vector3(win.x, win.y, 1.0)), Vector3(x, gh + (f + 0.45) * fh - win.y * 0.5, 0.0)))
+		return
+	# Cités et immeubles récents : colonnes de balcons, paraboles et linge au hasard, halls en pied d'immeuble.
+	if width < 9.0 or height < 8.0:
+		return
+	var accent := "loggia_garde_%d" % (int(pick * 97.0) % ACCENTS.size())
+	var skip := 1 + int(pick * 13.0) % 3
+	for bay: int in bays:
+		if bay % (skip + 1) == skip:
+			continue
+		for f: int in range(1, floors):
+			var xf := base * Transform3D(Basis(), Vector3((bay + 0.5) * bw - width * 0.5, gh + f * fh - 0.1, 0.0))
+			var wide := xf * Transform3D(Basis.from_scale(Vector3(bw / 3.0, 1.0, 1.0)), Vector3.ZERO)
+			out.put("loggia_dalle", wide)
+			out.put(accent, wide)
+			var roll := out.rng.randf()
+			if id == "cite" and roll < 0.13:
+				out.put("parabole", xf * Transform3D(Basis(Vector3.UP, out.rng.randf_range(-0.5, 0.5)), Vector3(0.8, 0.95, 1.25)))
+			elif id == "cite" and roll < 0.22:
+				out.put("linge", xf * Transform3D(Basis(), Vector3(0.0, 0.35, 1.36)))
+	if width > 12.0 and flags & 2 == 0:
+		for k: int in maxi(int(width / 24.0), 1):
+			out.put("hall", base * Transform3D(Basis(), Vector3((k + 0.5) / maxi(int(width / 24.0), 1) * width - width * 0.5, 0.0, 0.0)))
+
+
+func _old_street(out: _Out, base: Transform3D, width: float, height: float, gh: float, fh: float, bays: int, bw: float, win: Vector2, floors: int, haussmann: bool, shop: bool, pick: float) -> void:
+	var metres := maxi(roundi(width), 1)
+	var step := width / metres
+	for k: int in metres:
+		out.put("corniche", base * Transform3D(Basis.from_scale(Vector3(step, 1.0, 1.0)), Vector3((k + 0.5) * step - width * 0.5, height - 0.5, 0.0)))
+	out.put("bandeau", base * Transform3D(Basis.from_scale(Vector3(width, 1.0, 1.0)), Vector3(0.0, gh - 0.2, 0.0)))
+	var south: bool = profile.get("shutters", true)
+	var shutter := "volet_%d" % (int(pick * 97.0) % SHUTTERS.size()) if south and not haussmann and pick < 0.85 else ""
+	for f: int in floors:
+		var y := gh + f * fh
+		var gallery := haussmann and (f == 1 or f == floors - 1) and floors > 3
+		if gallery:
+			for k: int in metres:
+				var wide := Basis.from_scale(Vector3(step, 1.0, 1.0))
+				var x := (k + 0.5) * step - width * 0.5
+				out.put("balcon", base * Transform3D(wide, Vector3(x, y, 0.0)))
+				out.put("garde_corps", base * Transform3D(wide, Vector3(x, y + 0.14, 0.60)))
+		for bay: int in bays:
+			var foot := Vector3((bay + 0.5) * bw - width * 0.5, y + 0.45 * fh - win.y * 0.5, 0.0)
+			var frame := base * Transform3D(Basis.from_scale(Vector3(win.x, win.y, 1.0)), foot)
+			out.put("encadrement", frame)
+			if shutter != "":
+				out.put(shutter, frame)
+			if not gallery:
+				out.put("garde_corps", base * Transform3D(Basis.from_scale(Vector3(win.x, 0.55, 1.0)), foot + Vector3(0.0, 0.05, 0.03)))
+	if width > 4.0:
+		out.put("porte", base * Transform3D(Basis.from_scale(Vector3(minf(bw * 0.86 / 2.1, 1.05), (gh - 0.95) / 3.44, 1.0)), Vector3(bw * 0.5 - width * 0.5, 0.0, 0.17)))
+	if shop and width > 5.0:
+		if out.rng.randf() < 0.45:
+			out.put("store_%d" % (int(pick * 97.0) % AWNINGS.size()), base * Transform3D(Basis.from_scale(Vector3(width - bw - 0.3, 1.0, 1.0)), Vector3(bw * 0.5, gh - 0.95, 0.02)))
+		if width > 9.0 and out.rng.randf() < 0.3: # terrasse de café contre la devanture
+			for k: int in int((width - bw - 2.0) / 2.1):
+				out.put("terrasse", base * Transform3D(Basis(Vector3.UP, out.rng.randf_range(-0.15, 0.15)), Vector3(bw - width * 0.5 + 1.4 + k * 2.1, 0.0, 0.55)))
+	if haussmann and profile["id"] == &"paris": # lucarnes du comble à la Mansart
+		var count := int(width / 2.9)
+		for k: int in count:
+			out.put("lucarne", base * Transform3D(Basis(), Vector3(((k + 0.5) / count - 0.5) * width, height + 0.1, -0.35)))
+
+
+# --- Matériaux et lots partagés ------------------------------------------------------------------
+
+## Créés une fois sur le fil principal : les fils de chargement ne font que les lire.
+static func prepare(signals: Array[Material]) -> void:
+	if not _lots.is_empty():
+		_set_signals(signals)
+		return
+	_wall_mat = ProcMesh.shader_material("res://src/world/shaders/murs.gdshader", {"walls_c": load(Assets.TEX + "murs_c.png"), "walls_n": load(Assets.TEX + "murs_n.png"), "signs": Assets.tex("enseignes_c")})
+	_ground_mat = ProcMesh.shader_material("res://src/world/shaders/sols.gdshader", {"ground_c": load(Assets.TEX + "sols_c.png"), "ground_n": load(Assets.TEX + "sols_n.png")})
+	_road_mat = road_material()
+	var stone := Assets.surface("pierre", 4.0, Color(1.22, 1.15, 1.02), {"local_jitter": 1.0})
+	for id: String in ["encadrement", "bandeau"]:
+		_lot(id, id, 95.0, NO_SHADOW, 0.0, stone)
+	for id: String in ["garde_corps", "porte", "terrasse", "porte_pav", "potelet", "horodateur", "boite_lettres"]:
+		_lot(id, id, 95.0, NO_SHADOW)
+	for id: String in ["corniche", "balcon"]:
+		_lot(id, id, 200.0, SHADOWS, 0.0, stone)
+	for id: String in ["poubelle", "banc", "armoire", "scooter"]:
+		_lot(id, id, 95.0, SHADOWS)
+	for id: String in ["lampadaire", "abribus", "hall", "parabole", "linge", "lucarne", "morris"]:
+		_lot(id, id, 200.0, SHADOWS if id != "linge" else NO_SHADOW)
+	for id: String in ["feu", "but", "souche", "clim", "antenne", "kiosque", "metro"]:
+		_lot(id, id, 280.0, SHADOWS)
+	_lot("haie", "haie", 95.0, SHADOWS)
+	_lot("loggia_dalle", "loggia_dalle", 280.0, SHADOWS, 0.0, Assets.surface("beton", 4.0, Color(1.02, 1.0, 0.96)))
+	for i: int in ACCENTS.size():
+		_lot("loggia_garde_%d" % i, "loggia_garde", 280.0, NO_SHADOW, 0.0, ProcMesh.material(ACCENTS[i], 0.75))
+	for i: int in SHUTTERS.size():
+		_lot("volet_%d" % i, "volet", 95.0, NO_SHADOW, 0.0, ProcMesh.material(SHUTTERS[i], 0.6))
+	for i: int in AWNINGS.size():
+		var cloth := ProcMesh.material(AWNINGS[i], 0.9)
+		cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_lot("store_%d" % i, "store", 200.0, SHADOWS, 0.0, cloth)
+	for id: String in ["arbre_a", "arbre_b"]:
+		_lot(id + "_bois", id + "_bois", 60.0, SHADOWS)
+		_lot(id + "_feuilles", id + "_feuilles", 60.0, NO_SHADOW)
+		_lot(id + "_ombre", id + "_loin_feuilles", 60.0, SHADOW_ONLY)
+		_lot(id + "_tronc", id + "_loin_bois", 400.0, SHADOWS, 60.0)
+		_lot(id + "_loin", id + "_loin_feuilles", 400.0, SHADOWS, 60.0)
+	var wall := ProcMesh.box(Vector3(1.56, 0.95, 0.2))
+	(wall as BoxMesh).material = Assets.surface("crepi", 2.5, Color(1.1, 1.06, 0.98))
+	_add_lot("muret", wall, 200.0, SHADOWS)
+	var fence := QuadMesh.new()
+	fence.size = Vector2(1.6, 1.5)
+	fence.center_offset = Vector3(0.0, 0.75, 0.0)
+	fence.material = Landmarks.lattice(Color(0.1, 0.2, 0.12), 0.1, 0.0, 0.1)
+	_add_lot("grillage", fence, 95.0, NO_SHADOW)
+	for kind: StringName in Vehicle.KINDS:
+		for part: String in ["caisse", "details", "habitacle"]:
+			_add_lot("%s_%s" % [kind, part], _parked_mesh(kind, part), 60.0, NO_SHADOW, 0.0, null, true)
+		_add_lot("%s_ombre" % kind, _parked_mesh(kind, "loin"), 60.0, SHADOW_ONLY, 0.0, null, true)
+		_add_lot("%s_loin" % kind, _parked_mesh(kind, "loin"), 330.0, NO_SHADOW, 60.0, null, true)
+		_add_lot("%s_roue" % kind, Assets.mesh("cars/" + kind, "roue"), 60.0, NO_SHADOW)
+	_set_signals(signals)
+
+
+static func _lot(key: String, prop: String, far: float, shadow: int, near: float = 0.0, mat: Material = null) -> void:
+	_add_lot(key, Assets.mesh(PROPS, prop), far, shadow, near, mat)
+
+
+## far : distance d'affichage, mesurée au centre des cellules (d'où leur rayon ajouté).
+static func _add_lot(key: String, mesh: Mesh, far: float, shadow: int, near: float = 0.0, mat: Material = null, custom: bool = false) -> void:
+	var cell := 50.0 if far <= 100.0 or near > 0.0 else 100.0
+	_lots[key] = {"mesh": mesh, "mat": mat, "near": near + cell * 0.7 if near > 0.0 else 0.0, "far": far + cell * 0.7, "shadow": shadow, "cell": cell, "custom": custom}
+
+
+## Lanternes des feux : matériaux animés par World.
+static func _set_signals(mats: Array[Material]) -> void:
+	for axis: int in 2:
+		for color: int in 3:
+			_lot("feu_%d_%d" % [axis, color], "feu_%d" % color, 280.0, NO_SHADOW, 0.0, mats[axis * 3 + color])
+
+
+static func road_material() -> ShaderMaterial:
+	return ProcMesh.shader_material("res://src/world/shaders/route.gdshader", {"road_c": load(Assets.TEX + "routes_c.png"), "road_n": load(Assets.TEX + "routes_n.png")})
 
 
 ## Pièce de voiture garée : la peinture vient de la couleur d'instance.
 static func _parked_mesh(kind: StringName, part: String) -> Mesh:
-	var key := "%s_%s" % [kind, part]
-	if not _parked.has(key):
-		var m := Assets.mesh("cars/" + kind, part).duplicate() as ArrayMesh
-		for s: int in m.get_surface_count():
-			var src := m.surface_get_material(s)
-			if src == null:
-				continue
-			if src.resource_name == "paint":
-				var paint := Vehicle.paint_material(kind, Color.WHITE, 1.0)
-				paint.set_shader_parameter(&"instanced", true)
-				m.surface_set_material(s, paint)
-			elif src.resource_name == "plate":
-				m.surface_set_material(s, Vehicle.plate_material(kind.length() + part.length()))
-			elif src is ShaderMaterial and (src as ShaderMaterial).get_shader_parameter(&"front") != null: # feux éteints
-				var off := src.duplicate() as ShaderMaterial
-				off.set_shader_parameter(&"always_off", true)
-				m.surface_set_material(s, off)
-		_parked[key] = m
-	return _parked[key]
+	var m := Assets.mesh("cars/" + kind, part).duplicate() as ArrayMesh
+	for s: int in m.get_surface_count():
+		var src := m.surface_get_material(s)
+		if src == null:
+			continue
+		if src.resource_name == "paint":
+			var paint := Vehicle.paint_material(kind, Color.WHITE, 1.0)
+			paint.set_shader_parameter(&"instanced", true)
+			m.surface_set_material(s, paint)
+		elif src.resource_name == "plate":
+			m.surface_set_material(s, Vehicle.plate_material(kind.length() + part.length()))
+		elif src is ShaderMaterial and (src as ShaderMaterial).get_shader_parameter(&"front") != null: # feux éteints
+			var off := src.duplicate() as ShaderMaterial
+			off.set_shader_parameter(&"always_off", true)
+			m.surface_set_material(s, off)
+	return m
 
 
-## out : direction de la chaussée (la crosse penche au-dessus de la rue).
-func _lamp(p: Vector3, out: Vector3) -> void:
-	_prop("lampadaire", Transform3D(Basis(Vector3.UP, atan2(out.x, out.z)), p), MID)
-	_lamps.append(to_global(p + out * 1.0 + Vector3.UP * 5.2))
-
-
-func _tree(p: Vector3) -> void:
-	var s := _rng.randf_range(0.85, 1.15)
-	var id: String = ["arbre_a", "arbre_b"][_rng.randi() % 2]
-	var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s)), p)
-	_prop(id + "_bois", xf, 85.0)
-	_batch(id + "_tronc", Assets.mesh("props/props", id + "_loin_bois"), null, xf, Color.WHITE, 85.0, 450.0)
-	_prop(id + "_feuilles", xf, 85.0)
-	_batch(id + "_ombre", Assets.mesh("props/props", id + "_loin_feuilles"), null, xf, Color.WHITE, 0.0, 85.0, SHADOW_ONLY)
-	_batch(id + "_loin", Assets.mesh("props/props", id + "_loin_feuilles"), null, xf, Color.WHITE, 85.0, 900.0)
-
-
-## Modèle de props.glb, affiché jusqu'à `far` mètres ; `mat` remplace ses matériaux si donné.
-func _prop(id: String, xf: Transform3D, far: float, mat: Material = null) -> void:
-	_batch(id + (str(mat.get_instance_id()) if mat != null else ""), Assets.mesh("props/props", id), mat, xf, Color.WHITE, 0.0, far, NO_SHADOW if id in FLAT_PROPS else SHADOWS)
-
-
-## Feux tricolores (un pour chaque sens d'approche, à droite avant le carrefour) et éclairage
-## au sodium suspendu au-dessus des carrefours.
-func _build_intersections() -> void:
-	var o := street * 0.5 + 1.2
-	for k: int in blocks + 1:
-		for l: int in blocks + 1:
-			var c := Vector2(street_x(k) + street * 0.5, street_x(l) + street * 0.5)
-			if is_water(c) or is_clear(c):
-				continue
-			var lamp := OmniLight3D.new()
-			lamp.position = Vector3(c.x, 7.5, c.y)
-			lamp.light_color = Color(1.0, 0.72, 0.42)
-			lamp.light_energy = 2.2
-			lamp.omni_range = 24.0
-			lamp.distance_fade_enabled = true
-			lamp.distance_fade_begin = 90.0
-			lamp.distance_fade_length = 30.0
-			lamp.visible = DayNight.lights_on
-			lamp.add_to_group(&"night_lights")
-			add_child(lamp)
-			if not has_traffic_light(Vector2i(k, l)):
-				continue
-			_signal(c + Vector2(-o, o), Vector3.LEFT, 0) # vers l'est : coin sud-ouest
-			_signal(c + Vector2(o, -o), Vector3.RIGHT, 0) # vers l'ouest : coin nord-est
-			_signal(c + Vector2(-o, -o), Vector3.FORWARD, 1) # vers le sud : coin nord-ouest
-			_signal(c + Vector2(o, o), Vector3.BACK, 1) # vers le nord : coin sud-est
-
-
-func _signal(p: Vector2, facing: Vector3, axis: int) -> void:
-	var base := Vector3(p.x, SIDEWALK_H, p.y)
-	var xf := Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.z)), base)
-	_prop("feu", xf, 400.0)
-	for color: int in 3: # 0 vert (bas), 1 orange, 2 rouge (haut)
-		_prop("feu_%d" % color, xf, 400.0, signal_materials[axis * 3 + color])
-
-
-# --- Matériaux et lots MultiMesh -----------------------------------------------------------------
-
-func _facade_material(style_name: String, wall: String) -> Material:
-	var key := style_name + wall
-	if not _mats.has(key):
-		var st: Dictionary = STYLES[style_name]
-		var base: Color = st.get("color", profile["stone"])
-		var m := facade_material(st["facade"], wall, base * float(st.get("darken", 1.0)))
-		m.set_shader_parameter("roof", profile["roof"] if float(st["roof_h"]) > 0.0 else Color(0.3, 0.3, 0.29)) # toits plats : gravier
-		_mats[key] = m
-	return _mats[key]
-
-
-## Façade de matière `wall`, teintée vers `color` (la brique garde presque sa couleur).
+## Façade d'un monument (BoxMesh mise à l'échelle), matière `wall` teintée vers `color`.
 static func facade_material(params: Dictionary, wall: String, color: Color) -> ShaderMaterial:
-	var mean: float = {"pierre": 0.72, "enduit": 0.7, "crepi": 0.75, "beton": 0.5, "brique": 0.36}[wall]
 	var m := ProcMesh.shader_material(FACADE, params)
 	m.set_shader_parameter("wall_c", Assets.tex(wall + "_c"))
 	m.set_shader_parameter("wall_n", Assets.tex(wall + "_n"))
 	m.set_shader_parameter("signs", Assets.tex("enseignes_c"))
 	m.set_shader_parameter("metres", {"pierre": 4.0, "enduit": 5.0, "crepi": 2.5, "beton": 5.0, "brique": 3.0}[wall])
-	m.set_shader_parameter("stone", Color(1.15, 1.1, 1.05) if wall == "brique" else color / mean)
+	m.set_shader_parameter("stone", Color(0.55, 0.36, 0.28) / Assets.MEAN if wall == "brique" else color / Assets.MEAN)
 	return m
 
 
-func _roof_material() -> Material:
-	if not _mats.has("roof"):
-		var kind := "zinc" if profile["roof_kind"] == "mansard" else ("ardoise" if (profile["roof"] as Color).b > (profile["roof"] as Color).r else "tuile")
-		_mats["roof"] = Assets.surface(kind, {"zinc": 3.0, "ardoise": 2.0, "tuile": 2.0}[kind], Color.WHITE, {"local_space": true})
-	return _mats["roof"]
+# --- Panneaux ------------------------------------------------------------------------------------
+
+## Panneaux d'entrée de ville sur les grandes voies qui coupent le bord, panneaux de quartier des héros.
+func _signs() -> void:
+	var white := ProcMesh.material(Color(0.82, 0.82, 0.8), 0.45)
+	var red := ProcMesh.material(Color(0.6, 0.03, 0.03), 0.45)
+	var blue := ProcMesh.material(Color(0.05, 0.16, 0.3), 0.5)
+	var green := ProcMesh.material(Color(0.05, 0.22, 0.12), 0.5)
+	for e: int in _edge_start.size() - 1:
+		if _edge_meta[e * 8 + 4] > 3:
+			continue
+		for leg: int in [e * 2, e * 2 + 1]:
+			if leg & 1 and _edge_meta[e * 8 + 2] != 0:
+				continue
+			var p := node_points[leg_from(leg)]
+			if minf(minf(p.x, p.y), minf(size.x - p.x, size.y - p.y)) > 1.0:
+				continue
+			var c := lane(leg)
+			if c.get_baked_length() < 24.0:
+				continue
+			var at := c.sample_baked(16.0)
+			var d := (c.sample_baked(17.0) - at).normalized()
+			at += Vector2(-d.y, d.x) * (leg_width(leg) * 0.5 - _edge_meta[e * 8 + 6 + (leg & 1)] * 0.01 + 2.4)
+			_board(Vector3(at.x, SIDEWALK_H, at.y), atan2(-d.x, -d.y), Vector2(3.0, 0.95), 2.1, String(profile["sign"]), red, white, Color(0.02, 0.02, 0.02))
+			_board(Vector3(at.x, SIDEWALK_H, at.y), atan2(-d.x, -d.y), Vector2(3.0, 0.5), 1.33, String(profile["slogan"]), green, green, Color(0.9, 0.9, 0.88))
+	for b: Array in profile.get("boards", []):
+		var pose := street_pose(b[0])
+		var at := to_local(pose.origin + pose.basis.x * -(leg_width(nearest_leg(b[0])) * 0.5 + 2.5))
+		_board(at + Vector3.UP * SIDEWALK_H, pose.basis.get_euler().y + PI, Vector2(5.2, 1.5), 1.75, b[1], blue, blue, Color(0.9, 0.9, 0.88))
 
 
-func _batch_box(key: String, box_size: Vector3, center: Vector3, mat: Material, collide: bool, custom: Color = Color(1.0, 1.0, 1.0, 0.0)) -> void:
-	_batch(key, _unit_box, mat, Transform3D(Basis.from_scale(box_size), center), custom)
-	if collide:
-		add_collider(ProcMesh.box_shape(box_size), Transform3D(Basis(), center))
-
-
-## near/far : distances d'affichage ; far = 0 → un seul lot pour toute la ville, visible jusqu'à VIEW_RANGE.
-func _batch(key: String, mesh: Mesh, mat: Material, xf: Transform3D, custom: Color = Color(1.0, 1.0, 1.0, 0.0), near: float = 0.0, far: float = 0.0, shadow: int = SHADOWS) -> void:
-	if not _batches.has(key):
-		_batches[key] = {"mesh": mesh, "mat": mat, "near": near, "far": far, "shadow": shadow, "cells": {}}
-	var cells: Dictionary = _batches[key]["cells"]
-	var cell := Vector2i.ZERO if far == 0.0 else Vector2i(floori(xf.origin.x / CELL), floori(xf.origin.z / CELL))
-	if not cells.has(cell):
-		cells[cell] = [[], []]
-	(cells[cell][0] as Array).append(xf)
-	(cells[cell][1] as Array).append(custom)
-
-
-func _flush() -> void:
-	for key: String in _batches:
-		var b: Dictionary = _batches[key]
-		var cells: Dictionary = b["cells"]
-		var far: float = b["far"]
-		for cell: Vector2i in cells:
-			var mmi := ProcMesh.multimesh(self, b["mesh"], b["mat"], cells[cell][0], cells[cell][1])
-			mmi.cast_shadow = b["shadow"]
-			mmi.visibility_range_begin = b["near"]
-			mmi.visibility_range_end = far if far > 0.0 else VIEW_RANGE
-	_batches.clear()
+func _board(at: Vector3, yaw: float, s: Vector2, y: float, text: String, edge: Material, face: Material, ink: Color) -> void:
+	var node := Node3D.new()
+	node.position = at
+	node.rotation.y = yaw
+	add_child(node)
+	ProcMesh.part(node, ProcMesh.box(Vector3(s.x, s.y, 0.05)), Vector3(0.0, y, 0.0), edge).visibility_range_end = 300.0
+	ProcMesh.part(node, ProcMesh.box(Vector3(s.x - 0.16, s.y - 0.16, 0.07)), Vector3(0.0, y, 0.0), face).visibility_range_end = 300.0
+	for side: float in [-1.0, 1.0]:
+		ProcMesh.part(node, ProcMesh.box(Vector3(0.08, y, 0.08)), Vector3(side * (s.x * 0.5 - 0.4), y * 0.5, -0.06), Assets.mat("acier")).visibility_range_end = 150.0
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 64
+	l.pixel_size = minf(0.3 / 46.0, (s.x - 0.4) / maxf(text.length() * 40.0, 1.0))
+	l.outline_size = 0
+	l.modulate = ink
+	l.shaded = true
+	l.double_sided = false
+	l.position = Vector3(0.0, y, 0.045)
+	l.visibility_range_end = 120.0
+	node.add_child(l)

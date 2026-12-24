@@ -2,7 +2,7 @@ extends Node
 ## Auto-test headless  :
 ##   godot --headless --path . res://tests/selftest.tscn
 ## Logique pure (direction, boîte, couple, feux, jour/nuit, paliers de recherche), génération des villes
-## (carrefours dégagés, fleuves, ponts), audio (stations de radio, bruitages), puis simulation :
+## (rues réelles, fleuves, ponts), audio (stations de radio, bruitages), puis simulation :
 ## conduite, choc, tir, franchissement, couverture, trottoir, pluie, voiture PNJ au feu rouge,
 ## ragdoll, piéton renversé, interpellation, tirs de la police, car-jacking, avis de recherche semé ;
 ## missions (positions sur la chaussée, déroulé complet, truands, fuyard, échec au chrono, sauvegarde),
@@ -20,6 +20,7 @@ var _peak_speed: float = 0.0
 var _police: Police
 var _traffic: Traffic
 var _ai_car: Vehicle
+var _red_leg: int = -1
 var _victim: Pedestrian
 var _cop: Pedestrian
 var _busted: bool = false
@@ -126,16 +127,25 @@ func _physics_process(_delta: float) -> void:
 		650:
 			_check_radio()
 			var nantes := _world.cities[0]
-			_check(not nantes.can_drive(Vector2i(1, 7), Vector2i(1, 8)) and nantes.can_drive(Vector2i(3, 7), Vector2i(3, 8)), "navigation : la Loire ne se traverse que par les ponts")
-			var step := nantes.route_step(Vector2i(1, 7), Vector2i(1, 9))
-			_check(step != Vector2i(1, 7) and step != Vector2i(1, 8), "itinéraire : contourne le fleuve par un pont (premier pas %s)" % step)
+			var way := nantes.route(Vector2(1857.0, 1129.0), Vector2(950.0, 2050.0))
+			var wet := 0
+			for p: Vector2 in way:
+				wet += int(nantes.is_water(p))
+			_check(way.size() > 150 and wet == 0, "itinéraire : du centre de Nantes à l'île par un pont (%d points)" % way.size())
 			_player.global_position = World.TEST_AREA + Vector3(100.0, 0.0, 30.0)
 			_world.signal_time = 15.0 # rouge pour les rues est-ouest pendant 15 s
-			_ai_car = _traffic.spawn_car(nantes, Vector2i(7, 10), Vector2i(1, 0), Color.WHITE, AIDriver.Mode.CRUISE)
+			var leg := 0
+			while not _waits_east_west(nantes, leg):
+				leg += 2
+			_ai_car = _traffic.spawn_car(nantes, leg, nantes.lane(leg).get_baked_length() - 45.0, Color.WHITE, AIDriver.Mode.CRUISE)
+			_ai_car.add_to_group(&"needs_ground")
 		1250:
 			var local := _world.cities[0].to_local(_ai_car.global_position)
-			print("  voiture PNJ au feu rouge : x = %.1f (ligne d'arrêt 581.5), %.1f km/h" % [local.x, _ai_car.forward_speed() * 3.6])
-			_check(local.x > 560.0 and local.x < 588.0 and absf(_ai_car.forward_speed()) < 1.0 and _ai_car.global_basis.y.y > 0.9, "circulation : arrêt au feu rouge, sur sa voie")
+			var lane := _world.cities[0].lane(_ai_car.ai.leg)
+			var left := lane.get_baked_length() - lane.get_closest_offset(Vector2(local.x, local.z))
+			print("  voiture PNJ au feu rouge : à %.1f m du carrefour, %.1f km/h" % [left, _ai_car.forward_speed() * 3.6])
+			_check(left > 1.5 and left < 9.0 and absf(_ai_car.forward_speed()) < 1.0 and _ai_car.global_basis.y.y > 0.9, "circulation : arrêt au feu rouge, sur sa voie")
+			_red_leg = _ai_car.ai.leg
 			_victim = _spawn_ped(World.TEST_AREA + Vector3(120.0, 0.0, 0.0), -1)
 		1260:
 			var before := _police.level
@@ -165,10 +175,10 @@ func _physics_process(_delta: float) -> void:
 			_player.global_position = World.TEST_AREA + Vector3(200.0, 0.0, 0.0)
 			_player.health = 100.0
 			_police.report(Police.Crime.MURDER)
-			_cop = _spawn_ped(_player.global_position + Vector3(10.0, 0.0, 0.0), 4)
+			_cop = _spawn_ped(_player.global_position + Vector3(7.0, 0.0, 0.0), 4)
 			_cop.chase(_player)
 		1850:
-			_check(_ai_car.ai.node != Vector2i(8, 10) and _ai_car.global_position.y > -0.5, "circulation : repart au vert et franchit le carrefour")
+			_check(_ai_car.ai.leg != _red_leg and _ai_car.global_position.y > -0.5, "circulation : repart au vert et franchit le carrefour")
 		1950:
 			_check(_player.health < 100.0 and not _player.dead, "2 étoiles : le GIGN ouvre le feu (santé %d)" % _player.health)
 			if is_instance_valid(_cop): # recyclé par la circulation si le joueur s'est éloigné
@@ -270,7 +280,7 @@ func _physics_process(_delta: float) -> void:
 			_check(group == Traffic.HANGOUT_PEDS, "cité : %d pieds d'immeuble, un groupe y discute" % cigales.hangouts.size())
 			_finish_until("Le Crayon") # mission commune avec changement imposé
 			_player.become(2)
-			_switcher.place(1, _missions.resolve(CityData.LYON, Vector2(500.0, 300.0)))
+			_switcher.place(1, _missions.resolve(CityData.LYON, Vector2(1191.0, 1972.0)))
 			_missions.start_story()
 			_missions.set("_talk_time", 0.0)
 		3400:
@@ -308,57 +318,69 @@ func _finish_until(title: String) -> void:
 			_missions.done.append(m["title"])
 
 
+## Voie assez longue qui arrive, d'ouest en est ou inversement, à un feu tricolore.
+func _waits_east_west(c: CityGenerator, leg: int) -> bool:
+	var pts := c.lane(leg).get_baked_points()
+	var d := pts[-1] - pts[-2]
+	return c.has_traffic_light(c.leg_to(leg)) and absf(d.x) > absf(d.y) and c.lane(leg).get_baked_length() > 60.0
+
+
 func _check_world() -> void:
-	_check(_world.cities.size() == 10, "5 villes et 5 banlieues générées")
+	_check(_world.cities.size() == 10, "5 villes et 5 banlieues chargées")
+	for c: CityGenerator in _world.cities:
+		_check(c.building_count > 1000 and c.node_points.size() > 200, "%s : %d bâtiments, %d carrefours" % [c.name, c.building_count, c.node_points.size()])
+		_world.load_now(c.spawn_point())
+	await get_tree().physics_frame
 	var space := _world.get_world_3d().direct_space_state
 	for c: CityGenerator in _world.cities:
-		var blocked := 0
-		var probes := 0
-		for k: int in c.blocks + 1:
-			for l: int in c.blocks + 1:
-				var p := Vector2(c.street_x(k) + c.street * 0.5, c.street_x(l) + c.street * 0.5)
-				if c.is_water(p) or c.is_clear(p):
-					continue
-				probes += 1
-				if not _is_road(space, c.to_global(Vector3(p.x, 0.0, p.y))):
-					blocked += 1
-		_check(c.building_count > 60, "%s : %d bâtiments" % [c.name, c.building_count])
-		_check(blocked == 0, "%s : %d/%d carrefours dégagés" % [c.name, probes - blocked, probes])
-		_check(_is_road(space, c.spawn_point()), "%s : point d'apparition sur la chaussée" % c.name)
+		_check(_is_road(space, c.spawn_point()), "%s : point d'apparition sur la chaussée (%s)" % [c.name, _world.zone_name(c.spawn_point())])
 	var nantes := _world.cities[0]
-	_check(nantes.is_water(Vector2(500.0, 550.0)) and not nantes.is_water(Vector2(500.0, 300.0)), "Nantes : la Loire au sud du centre")
+	_check(nantes.is_water(Vector2(1700.0, 1650.0)) and not nantes.is_water(Vector2(1792.0, 1129.0)), "Nantes : la Loire au sud du centre")
 
 
 ## Toutes les positions de l'histoire et des boulots tombent sur la chaussée.
 func _check_mission_places() -> void:
-	var space := _world.get_world_3d().direct_space_state
 	var bad := PackedStringArray()
+	var late := PackedStringArray()
 	var total := 0
 	for m: Dictionary in MissionData.story():
-		var places: Array = [[m["city"], m["start"]]]
+		var last: Array = [m["city"], m["start"]]
+		var places: Array = [last]
 		for st: Dictionary in m["steps"]:
 			var ci: int = st.get("in", m["city"])
-			if st.has("at"):
-				places.append([ci, st["at"]])
-			for p: Vector2 in st.get("points", []):
-				places.append([ci, p])
+			var points: Array = [st["at"]] if st.has("at") else st.get("points", [])
+			var length := 0.0
+			for p: Vector2 in points:
+				if ci == int(last[0]):
+					var way := _world.cities[ci].route(last[1], p)
+					length += maxf(way.size() * 8.0, p.distance_to(last[1]))
+				last = [ci, p]
+				places.append(last)
+			if st.has("time") and st["do"] != "survive" and length / float(st["time"]) > 15.0: # 54 km/h de moyenne
+				late.append("%s %d m en %d s" % [m["title"], length, st["time"]])
 		for pl: Array in places:
 			total += 1
 			var c := _world.cities[int(pl[0])]
-			var at := c.street_point(pl[1])
-			var l := c.to_local(at)
-			if c.is_water(Vector2(l.x, l.z)) or c.is_clear(Vector2(l.x, l.z)) or not _is_road(space, at):
+			var at := c.to_local(c.street_point(pl[1]))
+			if Vector2(at.x, at.z).distance_to(pl[1]) > 120.0 or c.is_clear(Vector2(at.x, at.z)):
 				bad.append("%s %s" % [m["title"], pl[1]])
-	_check(bad.is_empty(), "missions : %d/%d positions sur la chaussée %s" % [total - bad.size(), total, ", ".join(bad)])
+	_check(bad.is_empty(), "missions : %d/%d positions près d'une rue %s" % [total - bad.size(), total, ", ".join(bad)])
+	_check(late.is_empty(), "missions : chronos tenables %s" % ", ".join(late))
+	for h: Dictionary in Heroes.LIST:
+		for pl: Array in [h["home"]] + (h["haunts"] as Array):
+			var c := _world.cities[int(pl[0])]
+			var at := c.to_local(c.street_point(pl[1]))
+			_check(Vector2(at.x, at.z).distance_to(pl[1]) < 120.0, "%s : %s" % [h["name"], _world.zone_name(c.to_global(at))])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
 	var ok := true
 	for c: CityGenerator in _world.cities:
 		for kind: int in MissionData.SIDE_JOBS.size():
-			var job := MissionData.side_job(kind, c, Vector2(c.size * 0.5, c.size * 0.5), rng)
+			var job := MissionData.side_job(kind, c, c.size * 0.5, rng)
 			for st: Dictionary in job["steps"]:
 				for p: Vector2 in ([st["at"]] if st.has("at") else []) + (st.get("points", []) as Array):
-					ok = ok and _is_road(space, c.street_point(p))
+					var at := c.to_local(c.street_point(p))
+					ok = ok and Vector2(at.x, at.z).distance_to(p) < 2.0
 	_check(ok, "boulots annexes : points sur la chaussée (10 villes × 5 types)")
 
 

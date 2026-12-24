@@ -1,0 +1,70 @@
+"""Monuments modélisés (tools/monuments.py et src/world/landmarks.gd), posés à leur vraie place.
+at : centre en Lambert 93 ; size : emprise dégagée (m) dans le repère du modèle ; yaw : rotation Godot (degrés).
+scale : le modèle est étiré aux dimensions réelles. keep : les bâtiments réels restent autour du modèle."""
+
+LANDMARKS: dict = {
+    "nantes": [
+        {"type": "titan_crane", "at": (354268, 6688400), "size": (10, 10), "yaw": 20},
+        {"type": "titan_crane_grise", "at": (353930, 6687830), "size": (10, 10), "yaw": -60},
+        {"type": "anneaux", "at": (353950, 6687900), "size": (1, 1), "yaw": 62, "keep": True},
+        {"type": "elephant", "at": (354669, 6688435), "size": (12, 24), "yaw": 14},
+        {"type": "tour_lu", "at": (356112, 6689365), "size": (15, 15), "yaw": 0},
+        {"type": "tour_bretagne", "at": (355222, 6689655), "size": (31, 27), "yaw": 40},
+        {"type": "chateau_ducs", "at": (355898, 6689455), "size": (166, 146), "yaw": 0},
+        {"type": "cathedrale_nantes", "at": (355838, 6689705), "size": (114, 54), "yaw": 12},
+    ],
+    "paris": [
+        {"type": "eiffel", "at": (648238, 6862256), "size": (128, 128), "yaw": 45},
+        {"type": "arc", "at": (648292, 6863981), "size": (47, 25), "yaw": 64},
+        {"type": "sacre_coeur", "at": (651824, 6865360), "size": (78, 156), "yaw": 4},
+        {"type": "pyramide", "at": (651274, 6862536), "size": (92, 92), "yaw": -26},
+        {"type": "notre_dame", "at": (652292, 6861641), "size": (126, 56), "yaw": -25},
+        {"type": "garnier", "at": (650982, 6863757), "size": (104, 136), "yaw": 15, "scale": (1.15, 1.15, 1.15)},
+        {"type": "concorde", "at": (650196, 6863040), "size": (24, 66), "yaw": -26},
+        {"type": "invalides", "at": (649558, 6861888), "size": (56, 66), "yaw": -7, "scale": (1.0, 1.12, 1.0)},
+        {"type": "pantheon", "at": (652010, 6860883), "size": (84, 114), "yaw": -109},
+        {"type": "pompidou", "at": (652490, 6862472), "size": (170, 80), "yaw": -111},
+        {"type": "moulin", "at": (651031, 6865107), "size": (47, 32), "yaw": -25},
+        {"type": "montparnasse", "at": (650238, 6860443), "size": (66, 42), "yaw": 50},
+    ],
+    "bordeaux": [
+        {"type": "trois_graces", "at": (417935, 6422199), "size": (13, 13), "yaw": 17},
+        {"type": "miroir", "at": (418000, 6422233), "size": (44, 114), "yaw": 17},
+        {"type": "girondins", "at": (417622, 6422642), "size": (26, 60), "yaw": 6},
+        {"type": "cathedrale_bordeaux", "at": (417368, 6421805), "size": (124, 44), "yaw": 8},
+        {"type": "pey_berland", "at": (417441, 6421785), "size": (14, 14), "yaw": 8},
+        {"type": "grosse_cloche", "at": (417844, 6421606), "size": (24, 11), "yaw": 0},
+        {"type": "grand_theatre", "at": (417703, 6422324), "size": (48, 90), "yaw": -85},
+        {"type": "porte_cailhau", "at": (418019, 6421843), "size": (21, 11), "yaw": 107},
+        {"type": "cite_du_vin", "at": (419667, 6424428), "size": (92, 64), "yaw": -36},
+        {"type": "chaban", "at": (419516, 6424023), "size": (1, 1), "yaw": 0, "keep": True},
+    ],
+    "marseille": [
+        {"type": "notre_dame_garde", "at": (892743, 6245590), "size": (104, 104), "yaw": -29},
+        {"type": "mucem", "at": (891677, 6247043), "size": (76, 76), "yaw": -57},
+        {"type": "major", "at": (891976, 6247376), "size": (138, 72), "yaw": 80, "scale": (1.3, 1.3, 1.3)},
+        {"type": "ombriere", "at": (892748, 6246840), "size": (24, 48), "yaw": 14},
+        {"type": "velodrome", "at": (894598, 6244138), "size": (252, 246), "yaw": -62},
+        {"type": "bateaux", "at": (892370, 6246865), "size": (1, 1), "yaw": 0, "keep": True},
+        {"type": "cma_cgm", "at": (892004, 6249075), "size": (52, 52), "yaw": -61},
+        {"type": "longchamp", "at": (894393, 6247974), "size": (116, 60), "yaw": 0},
+    ],
+    "lyon": [
+        {"type": "fourviere", "at": (841645, 6519700), "size": (124, 124), "yaw": 85},
+        {"type": "saint_jean", "at": (842040, 6519543), "size": (88, 52), "yaw": -18},
+        {"type": "bellecour", "at": (842395, 6519229), "size": (190, 130), "yaw": -17},
+        {"type": "grande_roue", "at": (842498, 6519165), "size": (16, 50), "yaw": 73, "keep": True},
+        {"type": "opera_lyon", "at": (842726, 6520348), "size": (40, 60), "yaw": -79, "scale": (1.12, 1.12, 1.12)},
+        {"type": "part_dieu", "at": (844075, 6519630), "size": (46, 46), "yaw": 0},
+        {"type": "incity", "at": (843859, 6519881), "size": (46, 34), "yaw": -82},
+        {"type": "theatre_romain", "at": (841480, 6519420), "size": (100, 90), "yaw": 90},
+        {"type": "confluences", "at": (841379, 6516429), "size": (160, 70), "yaw": -60, "scale": (1.5, 1.05, 1.6)},
+    ],
+    "nantes_nord": [
+        {"type": "beaujoire", "at": (357999, 6693769), "size": (208, 184), "yaw": 81.4},
+    ],
+    "saint_denis": [
+        {"type": "stade_de_france", "at": (653112, 6869578), "size": (326, 284), "yaw": -79},
+        {"type": "basilique", "at": (653095, 6870802), "size": (114, 48), "yaw": -22},
+    ],
+}

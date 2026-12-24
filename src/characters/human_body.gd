@@ -4,8 +4,27 @@ extends Node3D
 ## (marche, course, visée, accroupi, panique) et ragdoll qui pilote le même squelette.
 ## Avant = -Z, droite = +X ; les os suivent les noms de tools/people.py.
 
-const CLOTH := "res://src/characters/cloth.gdshader"
-const SKIN := "res://src/characters/skin.gdshader"
+const DIR := "res://assets/people/"
+const HAIR: Array[Color] = [Color(0.045, 0.035, 0.03), Color(0.09, 0.06, 0.045), Color(0.22, 0.14, 0.08), Color(0.36, 0.25, 0.14), Color(0.58, 0.45, 0.28), Color(0.55, 0.54, 0.52)]
+const CIVILIANS: Array[String] = ["h_costume", "h_polo", "h_pull", "h_ouvrier", "h_capuche", "h_bonnet", "h_chemise", "h_veste",
+	"f_pull", "f_tailleur", "f_mariniere", "f_capuche", "f_agee", "f_costume", "f_chemisier", "f_col_roule", "f_debardeur"]
+## Teintes possibles des vêtements portés par les passants.
+const DYES: Dictionary = {
+	"elvs_hooded_sweat_jacket1": [Color(0.3, 0.31, 0.33), Color(0.12, 0.16, 0.28), Color(0.35, 0.07, 0.08), Color(0.13, 0.25, 0.18)],
+	"namuhekam_male_polo_shirt": [Color(0.5, 0.5, 0.48), Color(0.1, 0.15, 0.32), Color(0.45, 0.08, 0.1), Color(0.2, 0.42, 0.36)],
+	"mindfront_knitted_sweater_01": [Color(0.7, 0.62, 0.48), Color(0.22, 0.3, 0.42), Color(0.5, 0.24, 0.2), Color(0.62, 0.62, 0.6)],
+	"mindfront_knitted_sweater_02": [Color(0.4, 0.12, 0.13), Color(0.16, 0.2, 0.3), Color(0.5, 0.42, 0.2), Color(0.18, 0.28, 0.22)],
+	"toigo_fisherman_sweater": [Color(0.16, 0.2, 0.32), Color(0.45, 0.4, 0.32), Color(0.2, 0.27, 0.2)],
+	"elvs_male_shirt_untucked_bd1": [Color(0.48, 0.5, 0.54), Color(0.35, 0.46, 0.62), Color(0.3, 0.12, 0.12)],
+	"punkduck_male_classic_jeans": [Color(0.16, 0.22, 0.34), Color(0.09, 0.11, 0.16), Color(0.32, 0.4, 0.5)],
+	"cortu_cargo_pants": [Color(0.36, 0.31, 0.23), Color(0.16, 0.18, 0.15), Color(0.1, 0.1, 0.11)],
+	"toigo_female_double-breasted_suit": [Color(0.12, 0.13, 0.17), Color(0.4, 0.36, 0.3), Color(0.28, 0.1, 0.14)],
+	"toigo_female_suit": [Color(0.12, 0.12, 0.14), Color(0.2, 0.25, 0.36), Color(0.45, 0.42, 0.38)],
+	"dressupdoc_balletflat1": [Color(0.02, 0.02, 0.022), Color(0.12, 0.03, 0.03), Color(0.25, 0.18, 0.12)],
+	"dressupdoc_domsjeans1": [Color(0.02, 0.02, 0.022), Color(0.15, 0.08, 0.04)],
+	"toigo_long_full_skirt": [Color(0.05, 0.06, 0.1), Color(0.16, 0.05, 0.06), Color(0.13, 0.13, 0.09)],
+	"janexx_old_female_sweater": [Color(0.42, 0.22, 0.3), Color(0.3, 0.36, 0.44), Color(0.5, 0.46, 0.38)],
+}
 ## Corps rigides du ragdoll : [os, os parent, os d'extrémité, demi-largeur, masse, débattement °].
 const RAGDOLL: Array = [
 	["hanches", "", "ventre", 0.15, 14.0, 0.0], ["buste", "hanches", "cou", 0.16, 22.0, 30.0], ["tete", "buste", "", 0.1, 5.0, 40.0],
@@ -25,72 +44,41 @@ var _rest: Dictionary = {} # os -> base globale au repos
 var _bodies: Array[RigidBody3D] = []
 var _offsets: Array[Transform3D] = []
 
+static var _info: Dictionary = {}
+static var _materials: Dictionary = {} # partagées entre personnages habillés pareil
 
-## look : {female, face (0-2, homme), hair, top, under, hat, belt, bare, skin, hair_color, top_color, leg_color, shoe_color, leather, beard}
+
+## look : {model, tint {vêtement: couleur}, hair_color, beard, shaved} ; modèles et vêtements : voir tools/people.py.
 static func create(look: Dictionary) -> HumanBody:
 	var body := HumanBody.new()
 	body._dress(look)
 	return body
 
 
+## Passant au hasard : un modèle, des cheveux et un ou deux vêtements reteints.
 static func random_look() -> Dictionary:
-	var female := randf() < 0.5
-	var top: String = (["blouson", "manteau", "tshirt", "capuche"] as Array[String]).pick_random()
-	var skin: Color = Pedestrian.SKINS.pick_random()
-	var hair_color: Color = Pedestrian.HAIR[randi() % (Pedestrian.HAIR.size() if skin.r > 0.6 else 2)]
-	return {
-		"female": female, "top": top, "bare": top == "tshirt", "leather": top == "blouson" and randf() < 0.35,
-		"hair": (["long", "carre", "chignon"] if female else ["court", "court", "ras", "degrade", "boucle"]).pick_random(),
-		"face": randi() % 3,
-		"hat": "casquette" if not female and randf() < 0.12 else "",
-		"skin": skin, "hair_color": hair_color,
-		"top_color": Pedestrian.CLOTHES.pick_random(), "leg_color": Pedestrian.TROUSERS.pick_random(),
-		"beard": randf_range(0.0, 0.8),
-	}
+	var model: String = CIVILIANS.pick_random()
+	var tint := {}
+	for cloth: String in DYES:
+		if randf() < 0.85:
+			tint[cloth] = (DYES[cloth] as Array).pick_random()
+	var old := model in ["h_pull", "f_agee"]
+	var dark := model in ["h_polo", "h_bonnet", "h_chemise", "f_capuche", "f_costume", "f_chemisier", "f_debardeur"]
+	return {"model": model, "tint": tint, "hair_color": HAIR[randi() % 2] if dark else HAIR[-1] if old else HAIR.pick_random(),
+		"beard": 0.0 if model.begins_with("f_") else randf_range(0.0, 0.9), "shaved": randf_range(0.4, 0.95)}
 
 
 func _dress(look: Dictionary) -> void:
-	var female: bool = look.get("female", false)
-	var model := (load("res://assets/people/%s.glb" % ("femme" if female else "homme")) as PackedScene).instantiate() as Node3D
+	var model := (load("res://assets/people/%s.glb" % look["model"]) as PackedScene).instantiate() as Node3D
 	add_child(model)
 	skeleton = model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	var face: int = 0 if female else int(look.get("face", 0))
-	var keep := {
-		"visage" if face == 0 else "visage%d" % (face + 1): null, "cheveux_" + String(look.get("hair", "court")): _tinted(SKIN, look.get("hair_color", Color(0.05, 0.035, 0.025)), {"mode": 1}),
-		"haut_" + String(look.get("top", "blouson")): _cloth(look.get("top_color", Color(0.05, 0.045, 0.04)), look.get("leather", false)),
-		"bas_pantalon": _cloth(look.get("leg_color", Color(0.06, 0.09, 0.15)), false),
-		"bras_nus" if look.get("bare", false) else "mains": null,
-		"chaussures": _cloth(look.get("shoe_color", Color(0.035, 0.028, 0.022)), true),
-	}
-	if look.has("under"): # tee-shirt visible dans l'encolure du blouson
-		keep["haut_tshirt"] = _cloth(look["under"], false)
-	var hat: String = look.get("hat", "")
-	if hat != "":
-		keep.erase("cheveux_" + String(look.get("hair", "court"))) # la coiffe traverserait les mèches
-		keep["cheveux_ras"] = _tinted(SKIN, look.get("hair_color", Color(0.05, 0.035, 0.025)), {"mode": 1})
-		keep["coiffe_" + hat] = _cloth(look.get("hat_color", look.get("top_color", Color(0.05, 0.05, 0.06))), false)
-	if look.get("belt", false):
-		keep["ceinturon"] = _cloth(Color(0.02, 0.02, 0.022), true)
-	var skin := _tinted(SKIN, look.get("skin", Color(0.72, 0.55, 0.42)), {"mode": 0, "beard": 0.0 if female else float(look.get("beard", 0.4)), "hair": look.get("hair_color", Color(0.05, 0.035, 0.025))})
-	for n: Node in skeleton.get_children():
+	for n: Node in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		if mi == null:
-			continue
-		if not keep.has(String(mi.name)):
-			skeleton.remove_child(mi)
-			mi.free()
-			continue
 		mi.visibility_range_end = 220.0
-		var m: Material = keep[String(mi.name)]
-		if m != null:
-			mi.material_override = m
-			continue
 		for s: int in mi.mesh.get_surface_count():
-			var eye := mi.mesh.surface_get_material(s).resource_name == "oeil"
-			mi.set_surface_override_material(s, _tinted(SKIN, Color(0.2, 0.14, 0.08), {"mode": 2}) if eye else skin)
+			mi.set_surface_override_material(s, _material(mi.mesh.surface_get_material(s).resource_name, look))
 	for i: int in skeleton.get_bone_count():
 		_rest[skeleton.get_bone_name(i)] = skeleton.get_bone_global_rest(i).basis.orthonormalized()
-	skeleton.set_bone_pose_scale(skeleton.find_bone("tete"), Vector3.ONE * 1.07)
 	hand = BoneAttachment3D.new()
 	hand.bone_name = "mainD"
 	skeleton.add_child(hand)
@@ -98,15 +86,39 @@ func _dress(look: Dictionary) -> void:
 	pose(0.0, 0.0)
 
 
-static func _tinted(shader: String, color: Color, params: Dictionary) -> ShaderMaterial:
-	var p := {"tint": color, "tex_c": Assets.tex("peau_c"), "tex_n": Assets.tex("peau_n")}
-	p.merge(params, true)
-	return ProcMesh.shader_material(shader, p)
-
-
-static func _cloth(color: Color, leather: bool) -> ShaderMaterial:
-	var t := "cuir" if leather else "tissu"
-	return ProcMesh.shader_material(CLOTH, {"tint": color, "tex_c": Assets.tex(t + "_c"), "tex_n": Assets.tex(t + "_n"), "sheen": 0.0 if leather else 0.25})
+## Matière d'une pièce, d'après son nom (« peau__… », « tissu__… », « cheveux__… », « poil__… », « oeil__… »).
+static func _material(id: String, look: Dictionary) -> ShaderMaterial:
+	if _info.is_empty():
+		_info = JSON.parse_string(FileAccess.get_file_as_string(DIR + "materials.json"))
+	var info: Dictionary = _info[id]
+	var kind := id.get_slice("__", 0)
+	var cloth := id.get_slice("__", 1)
+	var tint: Dictionary = look.get("tint", {})
+	var hair: Color = look.get("hair_color", HAIR[0])
+	var key := "%s|%s|%s|%.1f|%.1f" % [id, tint.get(cloth, ""), hair if kind != "tissu" else Color.BLACK, look.get("beard", 0.0), look.get("shaved", 0.6)]
+	if _materials.has(key):
+		return _materials[key]
+	var mean: Array = info["mean"]
+	var p := {"tex_c": load(DIR + "tex/" + cloth + "_c.png"), "mean": Vector3(mean[0], mean[1], mean[2])}
+	var shader := "cloth"
+	match kind:
+		"peau":
+			shader = "skin"
+			p.erase("mean")
+			p.merge({"hair": hair, "beard": look.get("beard", 0.0), "shaved": look.get("shaved", 0.6)})
+		"cheveux", "poil":
+			shader = "hair"
+			p.merge({"tint": hair, "cut": 0.35 if kind == "cheveux" else 0.12})
+		"oeil":
+			p["gloss"] = 1.0
+		_:
+			if tint.has(cloth):
+				p.merge({"tint": tint[cloth], "dye": 1.0})
+	if info["normal"]:
+		p["tex_n"] = load(DIR + "tex/" + cloth + "_n.png")
+	var m := ProcMesh.shader_material("res://src/characters/%s.gdshader" % shader, p)
+	_materials[key] = m
+	return m
 
 
 ## Pistolet tenu en main droite (canon vers l'avant une fois le bras tendu).
@@ -171,8 +183,8 @@ func pose(delta: float, speed: float, aim: float = NAN, crouch: bool = false, pa
 		_turn("tibia" + s, _x(-knee - 1.75 * _crouch - 0.03))
 		_turn("pied" + s, _x(clampf(-swing * 0.25, -0.15, 0.35) * move + 0.50 * _crouch))
 		var arm := -swing * lerpf(0.42, 0.80, run) * move
-		var upper := Basis.from_euler(Vector3(arm, 0.0, -0.13 * side + 0.05 * side * run))
-		var fore := _x(lerpf(0.22 + 0.18 * move, 1.45, run) + maxf(arm, 0.0) * 0.35)
+		var upper := Basis.from_euler(Vector3(arm, 0.0, -0.09 * side + 0.03 * side * run))
+		var fore := _x(lerpf(0.06 + 0.2 * move, 1.45, run) + maxf(arm, 0.0) * 0.35)
 		if panic:
 			upper = _x(2.35 + sin(_phase + i) * 0.12) * _z(-0.25 * side)
 			fore = _x(0.75)

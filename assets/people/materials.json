@@ -1,0 +1,586 @@
+{
+ "cheveux__bob01": {
+  "mean": [
+   0.02339,
+   0.0154,
+   0.01693
+  ],
+  "normal": false
+ },
+ "cheveux__bob02": {
+  "mean": [
+   0.38878,
+   0.35444,
+   0.29368
+  ],
+  "normal": false
+ },
+ "cheveux__braid01": {
+  "mean": [
+   0.01174,
+   0.00767,
+   0.00555
+  ],
+  "normal": false
+ },
+ "cheveux__elvs_micky_afro": {
+  "mean": [
+   0.00641,
+   0.00545,
+   0.00478
+  ],
+  "normal": false
+ },
+ "cheveux__elvs_short_daisy_hair": {
+  "mean": [
+   0.32275,
+   0.15948,
+   0.10622
+  ],
+  "normal": false
+ },
+ "cheveux__elvs_wavy_bob": {
+  "mean": [
+   0.01058,
+   0.01001,
+   0.01044
+  ],
+  "normal": false
+ },
+ "cheveux__long01": {
+  "mean": [
+   0.04241,
+   0.01735,
+   0.01154
+  ],
+  "normal": false
+ },
+ "cheveux__ponytail01": {
+  "mean": [
+   0.11234,
+   0.0493,
+   0.02327
+  ],
+  "normal": false
+ },
+ "cheveux__short01": {
+  "mean": [
+   0.00956,
+   0.00956,
+   0.00956
+  ],
+  "normal": false
+ },
+ "cheveux__short02": {
+  "mean": [
+   0.07219,
+   0.04504,
+   0.03042
+  ],
+  "normal": false
+ },
+ "cheveux__short03": {
+  "mean": [
+   0.08612,
+   0.036,
+   0.0262
+  ],
+  "normal": false
+ },
+ "cheveux__short04": {
+  "mean": [
+   0.01488,
+   0.01531,
+   0.01535
+  ],
+  "normal": false
+ },
+ "cheveux__toigo_blunt_bob": {
+  "mean": [
+   0.49261,
+   0.26289,
+   0.17017
+  ],
+  "normal": false
+ },
+ "oeil__blue_eye": {
+  "mean": [
+   0.35037,
+   0.34101,
+   0.31943
+  ],
+  "normal": false
+ },
+ "oeil__brown_eye": {
+  "mean": [
+   0.35253,
+   0.3347,
+   0.31056
+  ],
+  "normal": false
+ },
+ "oeil__green_eye": {
+  "mean": [
+   0.35157,
+   0.34252,
+   0.31324
+  ],
+  "normal": false
+ },
+ "oeil__grey_eye": {
+  "mean": [
+   0.36716,
+   0.35753,
+   0.3305
+  ],
+  "normal": false
+ },
+ "peau__middleage_african_female": {
+  "mean": [
+   0.132,
+   0.03887,
+   0.01832
+  ],
+  "normal": false
+ },
+ "peau__middleage_african_male": {
+  "mean": [
+   0.12613,
+   0.04656,
+   0.02264
+  ],
+  "normal": false
+ },
+ "peau__middleage_caucasian_female": {
+  "mean": [
+   0.62697,
+   0.37081,
+   0.24697
+  ],
+  "normal": false
+ },
+ "peau__middleage_caucasian_male": {
+  "mean": [
+   0.62989,
+   0.36926,
+   0.24299
+  ],
+  "normal": false
+ },
+ "peau__old_caucasian_female": {
+  "mean": [
+   0.66897,
+   0.43214,
+   0.31485
+  ],
+  "normal": false
+ },
+ "peau__old_caucasian_male": {
+  "mean": [
+   0.77621,
+   0.46919,
+   0.29245
+  ],
+  "normal": false
+ },
+ "peau__young_african_female": {
+  "mean": [
+   0.12876,
+   0.03999,
+   0.01981
+  ],
+  "normal": false
+ },
+ "peau__young_african_male": {
+  "mean": [
+   0.10744,
+   0.04296,
+   0.02228
+  ],
+  "normal": false
+ },
+ "peau__young_asian_female": {
+  "mean": [
+   0.63523,
+   0.35651,
+   0.21906
+  ],
+  "normal": false
+ },
+ "peau__young_asian_male": {
+  "mean": [
+   0.58947,
+   0.34828,
+   0.23553
+  ],
+  "normal": false
+ },
+ "peau__young_caucasian_female": {
+  "mean": [
+   0.63049,
+   0.35868,
+   0.23841
+  ],
+  "normal": false
+ },
+ "peau__young_caucasian_female2": {
+  "mean": [
+   0.62363,
+   0.33608,
+   0.22345
+  ],
+  "normal": false
+ },
+ "peau__young_caucasian_male": {
+  "mean": [
+   0.75624,
+   0.41227,
+   0.26184
+  ],
+  "normal": false
+ },
+ "peau__young_caucasian_male2": {
+  "mean": [
+   0.58939,
+   0.34815,
+   0.23005
+  ],
+  "normal": false
+ },
+ "poil__eyebrow001": {
+  "mean": [
+   0.00267,
+   0.00076,
+   0.00066
+  ],
+  "normal": false
+ },
+ "poil__eyebrow010": {
+  "mean": [
+   0.00192,
+   0.0,
+   0.0
+  ],
+  "normal": false
+ },
+ "poil__eyelashes02": {
+  "mean": [
+   0.00017,
+   1e-05,
+   0.0
+  ],
+  "normal": false
+ },
+ "tissu__cortu_cargo_pants": {
+  "mean": [
+   0.00958,
+   0.00932,
+   0.00576
+  ],
+  "normal": true
+ },
+ "tissu__culturalibre_sneakers": {
+  "mean": [
+   0.15416,
+   0.03586,
+   0.02405
+  ],
+  "normal": false
+ },
+ "tissu__elvs_flatshoe_buckle_1": {
+  "mean": [
+   0.93228,
+   0.87514,
+   0.18699
+  ],
+  "normal": true
+ },
+ "tissu__elvs_flatshoe_plain1": {
+  "mean": [
+   0.26237,
+   0.16509,
+   0.08031
+  ],
+  "normal": true
+ },
+ "tissu__elvs_flatshoe_pointy1": {
+  "mean": [
+   0.21044,
+   0.07787,
+   0.04392
+  ],
+  "normal": true
+ },
+ "tissu__elvs_hooded_sweat_jacket1": {
+  "mean": [
+   1e-05,
+   0.0,
+   0.00251
+  ],
+  "normal": true
+ },
+ "tissu__elvs_male_flat_cap1": {
+  "mean": [
+   0.08016,
+   0.08016,
+   0.08016
+  ],
+  "normal": false
+ },
+ "tissu__elvs_male_shirt_tie_tucked1": {
+  "mean": [
+   0.0097,
+   0.0097,
+   0.0097
+  ],
+  "normal": false
+ },
+ "tissu__elvs_male_shirt_untucked_bd1": {
+  "mean": [
+   0.0097,
+   0.0097,
+   0.0097
+  ],
+  "normal": false
+ },
+ "tissu__elvs_male_trouser": {
+  "mean": [
+   0.0097,
+   0.0097,
+   0.0097
+  ],
+  "normal": false
+ },
+ "tissu__female_elegantsuit01": {
+  "mean": [
+   0.04886,
+   0.04763,
+   0.04139
+  ],
+  "normal": true
+ },
+ "tissu__janexx_old_female_sweater": {
+  "mean": [
+   0.06433,
+   0.01203,
+   0.01203
+  ],
+  "normal": true
+ },
+ "tissu__male_casualsuit05": {
+  "mean": [
+   0.04849,
+   0.07057,
+   0.09952
+  ],
+  "normal": true
+ },
+ "tissu__male_worksuit01": {
+  "mean": [
+   0.25426,
+   0.40276,
+   0.70406
+  ],
+  "normal": true
+ },
+ "tissu__mindfront_knitted_hat_01": {
+  "mean": [
+   0.40623,
+   0.44458,
+   0.45348
+  ],
+  "normal": true
+ },
+ "tissu__mindfront_knitted_sweater_01": {
+  "mean": [
+   0.40369,
+   0.37281,
+   0.32237
+  ],
+  "normal": true
+ },
+ "tissu__mindfront_knitted_sweater_02": {
+  "mean": [
+   0.14288,
+   0.01269,
+   0.00701
+  ],
+  "normal": true
+ },
+ "tissu__mindfront_patrol_cap": {
+  "mean": [
+   0.07055,
+   0.07415,
+   0.04255
+  ],
+  "normal": true
+ },
+ "tissu__mindfront_tactical_vest_male": {
+  "mean": [
+   0.03287,
+   0.02957,
+   0.01522
+  ],
+  "normal": true
+ },
+ "tissu__mrgreaterthan_m1_helmet": {
+  "mean": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "normal": true
+ },
+ "tissu__namuhekam_male_polo_shirt": {
+  "mean": [
+   0.2927,
+   0.2927,
+   0.2927
+  ],
+  "normal": false
+ },
+ "tissu__punkduck_female_tight_jeans": {
+  "mean": [
+   0.04958,
+   0.06175,
+   0.11641
+  ],
+  "normal": true
+ },
+ "tissu__punkduck_male_classic_jeans": {
+  "mean": [
+   0.01266,
+   0.01941,
+   0.0234
+  ],
+  "normal": true
+ },
+ "tissu__punkduck_tennis_shoes": {
+  "mean": [
+   0.7911,
+   0.78694,
+   0.7726
+  ],
+  "normal": true
+ },
+ "tissu__shoes01": {
+  "mean": [
+   0.30164,
+   0.15473,
+   0.13594
+  ],
+  "normal": true
+ },
+ "tissu__shoes02": {
+  "mean": [
+   0.2249,
+   0.21559,
+   0.21992
+  ],
+  "normal": false
+ },
+ "tissu__shoes03": {
+  "mean": [
+   0.00387,
+   0.00314,
+   0.00482
+  ],
+  "normal": false
+ },
+ "tissu__shoes04": {
+  "mean": [
+   0.09187,
+   0.08883,
+   0.11103
+  ],
+  "normal": true
+ },
+ "tissu__shoes05": {
+  "mean": [
+   0.16009,
+   0.15246,
+   0.18109
+  ],
+  "normal": false
+ },
+ "tissu__shoes06": {
+  "mean": [
+   0.21497,
+   0.21066,
+   0.28139
+  ],
+  "normal": false
+ },
+ "tissu__toigo_basic_tucked_t-shirt": {
+  "mean": [
+   0.22473,
+   0.22473,
+   0.22473
+  ],
+  "normal": false
+ },
+ "tissu__toigo_camisole_top": {
+  "mean": [
+   0.31165,
+   0.07323,
+   0.18474
+  ],
+  "normal": false
+ },
+ "tissu__toigo_female_double-breasted_suit": {
+  "mean": [
+   0.06182,
+   0.05311,
+   0.06432
+  ],
+  "normal": true
+ },
+ "tissu__toigo_female_suit": {
+  "mean": [
+   0.0281,
+   0.0281,
+   0.0281
+  ],
+  "normal": false
+ },
+ "tissu__toigo_fisherman_sweater": {
+  "mean": [
+   0.29446,
+   0.02606,
+   0.02606
+  ],
+  "normal": false
+ },
+ "tissu__toigo_long_full_skirt": {
+  "mean": [
+   0.06729,
+   0.08302,
+   0.08488
+  ],
+  "normal": false
+ },
+ "tissu__toigo_male_suit_3": {
+  "mean": [
+   0.00666,
+   0.01123,
+   0.03192
+  ],
+  "normal": true
+ },
+ "tissu__toigo_male_suit_tie_and_jacket": {
+  "mean": [
+   0.02804,
+   0.02804,
+   0.02804
+  ],
+  "normal": false
+ },
+ "tissu__toigo_wool_pants": {
+  "mean": [
+   0.04595,
+   0.0477,
+   0.05065
+  ],
+  "normal": false
+ }
+}
