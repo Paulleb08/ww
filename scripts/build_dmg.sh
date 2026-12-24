@@ -7,8 +7,8 @@
 #   OUT=/dossier               où écrire le .dmg (défaut : racine du projet)
 #
 # Prérequis : modèles d'export Godot de la même version (Éditeur → Gérer les modèles d'export).
-# Sur macOS le .dmg est créé avec hdiutil (UDZO compressé). Sous Linux, repli sur une image
-# hybride ISO/HFS+ (xorriso) que macOS monte aussi. genisoimage est écarté : son HFS perd les droits Unix.
+# Sur macOS le .dmg est créé avec hdiutil (UDZO compressé) ; sous Linux, le même format est écrit
+# par scripts/make_dmg.py (xorriso + fsck.hfsplus).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -97,12 +97,10 @@ rm -f "$DMG"
 if command -v hdiutil >/dev/null 2>&1; then
 	hdiutil create -volname "Hexagone" -srcfolder "$BUILD/dmg" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
 	hdiutil verify "$DMG" >/dev/null
-elif command -v xorriso >/dev/null 2>&1; then
-	# HFS+ : garde le bit exécutable et le lien Applications ; UTF-8 pour le « À » du nom du binaire.
-	echo "hdiutil absent (pas sur macOS) : image hybride ISO/HFS+ non compressée."
-	LC_ALL=C.UTF-8 xorriso -as mkisofs -quiet -input-charset utf-8 -V Hexagone -R -hfsplus -o "$DMG" "$BUILD/dmg" 2>&1 | grep -v "character set" || true
+elif command -v xorriso >/dev/null 2>&1 && command -v fsck.hfsplus >/dev/null 2>&1; then
+	python3 "$ROOT/scripts/make_dmg.py" "$BUILD/dmg" "$DMG" Hexagone
 else
-	die "ni hdiutil (macOS) ni xorriso (Linux : apt install xorriso) : impossible de créer l'image disque"
+	die "ni hdiutil (macOS) ni xorriso et fsck.hfsplus (Linux : apt install xorriso hfsprogs) : impossible de créer l'image disque"
 fi
 [[ -s "$DMG" ]] || die "image disque vide"
 echo

@@ -114,7 +114,7 @@ Une mission échoue si le héros meurt ou est arrêté, si le véhicule de missi
 
 ## Télécharger (Mac Apple Silicon)
 
-[`Hexagone_GTA.dmg.zip`](Hexagone_GTA.dmg.zip) (104 Mo) : double-cliquer pour obtenir `Hexagone_GTA.dmg` (217 Mo), l'ouvrir et glisser Hexagone sur Applications (voir *Installation sur Mac* ci-dessous).
+[`Hexagone_GTA.dmg`](Hexagone_GTA.dmg) (105 Mo) : l'ouvrir et glisser Hexagone sur Applications (voir *Installation sur Mac* ci-dessous).
 
 ## Build macOS (.dmg)
 
@@ -126,7 +126,7 @@ Le script lance l'auto-test, puis exporte l'application (Apple Silicon, signée 
 - Godot 4.3 ou plus, détecté automatiquement ou indiqué par `GODOT=/Applications/Godot.app/Contents/MacOS/Godot` ;
 - ses modèles d'export : dans l'éditeur, *Éditeur → Gérer les modèles d'export*.
 
-`--skip-tests` saute l'auto-test. Sous Linux (sans `hdiutil`), l'image est un hybride ISO/HFS+ non compressé produit par `xorriso` (`apt install xorriso`), et l'application est signée ad hoc en SHA-256 par `scripts/sign_adhoc.py` (la signature de l'export Godot sous Linux est refusée par macOS : « endommagé »).
+`--skip-tests` saute l'auto-test. Sous Linux (sans `hdiutil`), l'image est écrite au même format (UDZO) par `scripts/make_dmg.py` (`apt install xorriso hfsprogs`), et l'application est signée ad hoc en SHA-256 par `scripts/sign_adhoc.py` (la signature de l'export Godot sous Linux est refusée par macOS : « endommagé »).
 
 **Installation sur Mac** : ouvrir `Hexagone_GTA.dmg` et glisser `Hexagone` sur `Applications`. L'application est signée ad hoc mais pas notariée. Au premier lancement, macOS la bloque :
 - macOS 14 et antérieur : *clic droit → Ouvrir*, puis *Ouvrir* ;

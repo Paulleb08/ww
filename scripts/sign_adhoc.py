@@ -22,13 +22,17 @@ for f in sorted(contents.rglob("*")):
     data = f.read_bytes()
     sealed1[rel] = hashlib.sha1(data).digest()
     sealed2[rel] = {"hash2": hashlib.sha256(data).digest()}
-omit = lambda w: {"omit": True, "weight": w}
+# Règles exactes de codesign : macOS refuse une enveloppe aux règles d'omission personnalisées.
+W = lambda w, **k: {**k, "weight": float(w)}
+lproj = {"^Resources/.*\\.lproj/": W(1000, optional=True), "^Resources/.*\\.lproj/locversion.plist$": W(1100, omit=True),
+    "^Resources/Base\\.lproj/": W(1010)}
 resources = plistlib.dumps({
     "files": sealed1, "files2": sealed2,
-    "rules": {"^Resources/": True, "^version.plist$": True},
-    "rules2": {".*\\.dSYM($|/)": {"weight": 11.0}, "^(.*/)?\\.DS_Store$": omit(2000.0), "^.*": True,
-        "^Info\\.plist$": omit(20.0), "^PkgInfo$": omit(20.0), "^Resources/": {"weight": 20.0},
-        "^[^/]+$": {"nested": True, "weight": 10.0}},
+    "rules": {"^Resources/": True, "^version.plist$": True, **lproj},
+    "rules2": {".*\\.dSYM($|/)": W(11), "^(.*/)?\\.DS_Store$": W(2000, omit=True), "^.*": True,
+        "^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/": W(10, nested=True),
+        "^Info\\.plist$": W(20, omit=True), "^PkgInfo$": W(20, omit=True), "^Resources/": W(20), **lproj,
+        "^[^/]+$": W(10, nested=True), "^embedded\\.provisionprofile$": W(20), "^version\\.plist$": W(20)},
 })
 (contents / "_CodeSignature").mkdir(exist_ok=True)
 (contents / "_CodeSignature/CodeResources").write_bytes(resources)
