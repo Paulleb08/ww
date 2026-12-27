@@ -4,6 +4,7 @@ shader_type spatial;
 #include "res://src/world/shaders/common_noise.gdshaderinc"
 
 global uniform float wetness;
+global uniform float night;
 
 uniform sampler2DArray road_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray road_n : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -56,13 +57,17 @@ void fragment() {
 	}
 	float worn = smoothstep(0.25, 0.6, noise(p * 1.9) * 0.45 + noise(p * 11.0) * 0.45 + 0.22) * (0.65 + 0.35 * n.b);
 	col = mix(col, vec3(0.60, 0.59, 0.55), paint * worn * 0.92);
-	float puddle = wetness * smoothstep(0.6, 0.72, noise(p * 0.12) * 0.7 + noise(p * 0.5) * 0.3 + wetness * 0.12);
-	ALBEDO = col * (1.0 - 0.5 * wetness);
-	ROUGHNESS = mix(mix(rough, 0.30, wetness), 0.02, puddle);
-	SPECULAR = mix(0.15, 0.5, max(wetness, puddle));
+	float wet = max(wetness, 0.75 * night); // la nuit, humidité et arroseuses : la chaussée renvoie les lumières
+	float puddle = wet * smoothstep(0.68, 0.80, noise(p * 0.12) * 0.7 + noise(p * 0.5) * 0.3 + wet * 0.16 - 0.05 * paint);
+	float mirror = max(puddle * 0.9, 0.16 * wet); // eau traitée comme un métal sombre : un vrai diélectrique ne reflète presque rien sous la caméra
+	ALBEDO = mix(col * (1.0 - 0.55 * wet), vec3(0.24, 0.25, 0.27), mirror);
+	EMISSION = vec3(0.010, 0.013, 0.024) * mirror * night; // ciel de ville, quand le reflet sort de l'écran
+	METALLIC = 1.0 - (1.0 - mirror) * (1.0 - mirror);
+	ROUGHNESS = mix(mix(rough, 0.14 + 0.12 * n.a, wet), 0.03, puddle);
+	SPECULAR = mix(0.15, 1.0, max(wet * 0.8, puddle));
 	AO = n.b;
 	AO_LIGHT_AFFECT = 0.4;
 	vec2 ripple = vec2(noise(p * 3.0 + TIME * 2.0), noise(p * 3.0 - TIME * 1.7)) - 0.5;
-	bump = bump * (1.0 - puddle) + ripple * 0.12 * puddle;
+	bump = bump * mix(1.0, 0.35, wet) * (1.0 - puddle) + ripple * (0.010 + 0.018 * wetness) * puddle;
 	NORMAL = normalize(mat3(VIEW_MATRIX) * vec3(bump.x, 1.0, bump.y));
 }

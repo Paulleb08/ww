@@ -54,6 +54,7 @@ var _panels: Array[MeshInstance3D] = [] # caisse et détails, déformables
 var _lights: MeshInstance3D
 var _paint_mat: ShaderMaterial
 var _smoke: CPUParticles3D
+var _spray: CPUParticles3D
 var _engine_audio: EngineAudio
 
 
@@ -109,7 +110,8 @@ func _ready() -> void:
 		vis.rotation.y = 0.0 if side > 0.0 else PI # face extérieure de la jante vers le dehors
 		vis.visibility_range_end = 160.0
 		_wheels.append(w)
-	_build_smoke()
+	_smoke = _puffs(Vector3(0.0, 1.0, 1.7), 0.8, Color(0.22, 0.22, 0.22, 0.5))
+	_spray = _puffs(Vector3(0.0, 0.2, -1.7), 1.0, Color(0.75, 0.77, 0.80, 0.30))
 	_prev_velocity = linear_velocity
 
 
@@ -135,6 +137,9 @@ func _physics_process(delta: float) -> void:
 	_update_engine_audio(throttle)
 	_detect_impact()
 	_smoke.emitting = engine_health < 45.0
+	var pace := linear_velocity.length()
+	var sliding := pace > 5.0 and _wheels.any(func(w: VehicleWheel3D) -> bool: return w.is_in_contact() and w.get_skidinfo() < 0.35)
+	_spray.emitting = sliding or (grip < 0.85 and pace > 12.0) # gomme brûlée, ou eau soulevée sur chaussée mouillée
 	_lights.set_instance_shader_parameter(&"brake", 1.0 if _braking else 0.0)
 	_smoke.color = Color(0.25, 0.25, 0.25) if engine_health < 15.0 else Color.WHITE
 
@@ -330,7 +335,9 @@ func _build_body() -> void:
 		beam.spot_range = 42.0
 		beam.spot_angle = 30.0
 		beam.spot_angle_attenuation = 1.6
-		beam.light_energy = 6.0
+		beam.light_energy = 9.0
+		beam.light_specular = 0.08 # sinon le reflet des phares d'en face brûle la chaussée mouillée
+		beam.light_volumetric_fog_energy = 1.2 # faisceau visible dans l'air humide
 		beam.light_color = Color(1.0, 0.93, 0.82)
 		beam.distance_fade_enabled = true
 		beam.distance_fade_begin = 90.0
@@ -340,30 +347,42 @@ func _build_body() -> void:
 		add_child(beam)
 
 
-func _build_smoke() -> void:
-	_smoke = CPUParticles3D.new()
-	_smoke.position = Vector3(0.0, 1.0, 1.7)
-	_smoke.emitting = false
-	_smoke.amount = 32
-	_smoke.lifetime = 1.8
-	_smoke.direction = Vector3.UP
-	_smoke.spread = 25.0
-	_smoke.initial_velocity_min = 0.6
-	_smoke.initial_velocity_max = 1.4
-	_smoke.gravity = Vector3(0.0, 0.8, 0.0)
-	_smoke.scale_amount_min = 0.4
-	_smoke.scale_amount_max = 1.3
+## Bouffées de fumée : moteur touché, pneus qui glissent, gerbe d'eau.
+func _puffs(at: Vector3, size: float, tint: Color) -> CPUParticles3D:
+	var puffs := CPUParticles3D.new()
+	puffs.position = at
+	puffs.emitting = false
+	puffs.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	puffs.emission_box_extents = Vector3(0.7, 0.05, 0.1)
+	puffs.amount = 32
+	puffs.lifetime = 1.8
+	puffs.direction = Vector3.UP
+	puffs.spread = 25.0
+	puffs.initial_velocity_min = 0.6
+	puffs.initial_velocity_max = 1.4
+	puffs.gravity = Vector3(0.0, 0.8, 0.0)
+	puffs.scale_amount_min = 0.6
+	puffs.scale_amount_max = 1.8
 	var mat := StandardMaterial3D.new()
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.vertex_color_use_as_albedo = true
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	var soft := GradientTexture2D.new() # bouffée ronde aux bords fondus
+	soft.fill = GradientTexture2D.FILL_RADIAL
+	soft.fill_from = Vector2(0.5, 0.5)
+	soft.fill_to = Vector2(1.0, 0.5)
+	soft.gradient = Gradient.new()
+	soft.gradient.set_color(0, Color.WHITE)
+	soft.gradient.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	mat.albedo_texture = soft
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.8, 0.8)
+	quad.size = Vector2(size, size)
 	quad.material = mat
-	_smoke.mesh = quad
+	puffs.mesh = quad
 	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.22, 0.22, 0.22, 0.5))
-	ramp.set_color(1, Color(0.15, 0.15, 0.15, 0.0))
-	_smoke.color_ramp = ramp
-	add_child(_smoke)
+	ramp.set_color(0, tint)
+	ramp.set_color(1, Color(tint, 0.0))
+	puffs.color_ramp = ramp
+	add_child(puffs)
+	return puffs

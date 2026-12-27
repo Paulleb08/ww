@@ -71,6 +71,7 @@ class Block extends RefCounted:
 	var tasks: Array[int] = [-1, -1]
 	var built: Array[Node3D] = [null, null] # terminé par un fil, pas encore ajouté à la scène
 	var lamps := PackedVector3Array()
+	var shops := PackedVector3Array()
 
 var profile: Dictionary
 var building_count: int = 0
@@ -228,12 +229,12 @@ func district(local: Vector2) -> String:
 	return best
 
 
-## Lanternes des carrés chargés.
-func lamps() -> PackedVector3Array:
+## Lanternes des carrés chargés, ou devantures éclairées (shops).
+func lamps(shops: bool = false) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for b: Block in _blocks:
 		if b.nodes[1] != null:
-			out.append_array(b.lamps)
+			out.append_array(b.shops if shops else b.lamps)
 	return out
 
 
@@ -663,6 +664,7 @@ func _soup(root: Node3D, s: _Soup, mat: Material, shadow: int) -> void:
 
 ## Instances en attente, par lot puis par cellule ; écrites d'un bloc dans le tampon des MultiMesh.
 class _Out extends RefCounted:
+	var shops := PackedVector3Array()
 	var lots: Dictionary = {}
 	var rng := RandomNumberGenerator.new()
 
@@ -711,6 +713,9 @@ func _build_close(root: Node3D, data: Dictionary, b: Block) -> void:
 		shape.set_faces(faces)
 		ProcMesh.add_shape(body, shape, Transform3D.IDENTITY)
 	b.lamps = PackedVector3Array()
+	b.shops = PackedVector3Array()
+	for p: Vector3 in out.shops:
+		b.shops.append(to_global_fast(p))
 	var props: Dictionary = data["props"]
 	for kind: String in props:
 		_furniture(out, body, kind, props[kind], b)
@@ -867,6 +872,12 @@ class _Face extends RefCounted:
 	func put(key: String, x: float, y: float, z: float = 0.0, scale: Vector3 = Vector3.ONE, cell: float = 0.0) -> void:
 		out.put(key, base * Transform3D(Basis.from_scale(scale), Vector3(x, y, z)), Color(look.r, look.g, look.b, cell))
 
+	## Lumière de vitrine sur le trottoir : un point tous les 7 m environ.
+	func glow() -> void:
+		var n := maxi(roundi(width / 7.0), 1)
+		for k: int in n:
+			out.shops.append(base * Vector3(((k + 0.5) / n - 0.5) * width, 2.3, 1.3))
+
 	func x_of(bay: int) -> float:
 		return (bay + 0.5) * bw - width * 0.5
 
@@ -931,6 +942,7 @@ func _modern(f: _Face, cite: bool, on_street: bool, shop: bool) -> void:
 				f.put("volet_roulant", f.x_of(bay), f.foot(level, 0.0) + 1.18, 0.0, Vector3(1.0, [0.3, 0.55, 1.17][f.out.rng.randi() % 3], 1.0))
 	if shop:
 		f.line("enseigne", f.gh - 0.95)
+		f.glow()
 	f.line("acrotere", f.height)
 	if f.width < 9.0 or f.height < 8.0:
 		return
@@ -975,6 +987,7 @@ func _old_street(f: _Face, st: Dictionary, shop: bool) -> void:
 		f.window("barreaux", bay, -1, st["sill0"])
 	if shop:
 		f.line("enseigne", f.gh - SHOP_TOP, f.bw if has_door else 0.0)
+		f.glow()
 		if f.width > 5.0 and f.out.rng.randf() < 0.45:
 			f.out.put("store_%d" % (int(f.pick * 97.0) % AWNINGS.size()), f.base * Transform3D(Basis.from_scale(Vector3(f.width - f.bw - 0.3, 1.0, 1.0)), Vector3(f.bw * 0.5, f.gh - 0.95, 0.02)))
 		if f.width > 9.0 and f.out.rng.randf() < 0.3: # terrasse de café contre la devanture

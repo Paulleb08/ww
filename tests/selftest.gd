@@ -336,6 +336,9 @@ func _check_world() -> void:
 	for c: CityGenerator in _world.cities:
 		_check(_is_road(space, c.spawn_point()), "%s : point d'apparition sur la chaussée (%s)" % [c.name, _world.zone_name(c.spawn_point())])
 	var nantes := _world.cities[0]
+	_check(nantes.lamps(true).size() > 0, "vitrines éclairées : %d points de lumière" % nantes.lamps(true).size())
+	for r: Array in World.RELIEFS:
+		_check(FileAccess.get_file_as_bytes("res://assets/cities/relief_%s.bin" % r[0]).size() == 512 * 512 * 2, "relief : " + String(r[0]))
 	_check(nantes.is_water(Vector2(1700.0, 1650.0)) and not nantes.is_water(Vector2(1792.0, 1129.0)), "Nantes : la Loire au sud du centre")
 
 

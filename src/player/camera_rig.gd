@@ -22,6 +22,8 @@ var _spring: SpringArm3D
 var _cine_cam: Camera3D
 var _cine_side: float = 1.0
 var _idle: float = 0.0
+var _blur: ShaderMaterial
+var _blur_rect: ColorRect
 
 
 func _ready() -> void:
@@ -36,14 +38,23 @@ func _ready() -> void:
 	add_child(_spring)
 	camera = Camera3D.new()
 	camera.near = 0.1
-	camera.far = 3000.0
+	camera.far = 16000.0
 	_spring.add_child(camera)
 	camera.make_current()
 	_cine_cam = Camera3D.new()
 	_cine_cam.top_level = true
 	_cine_cam.fov = 38.0
-	_cine_cam.far = 3000.0
+	_cine_cam.far = 16000.0
 	add_child(_cine_cam)
+	_blur = ProcMesh.shader_material("res://src/player/speed_blur.gdshader", {})
+	_blur_rect = ColorRect.new()
+	_blur_rect.material = _blur
+	_blur_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_blur_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var under := CanvasLayer.new()
+	under.layer = 0 # sous le HUD
+	add_child(under)
+	under.add_child(_blur_rect)
 
 
 func set_target(node: Node3D, veh: Vehicle = null) -> void:
@@ -123,6 +134,9 @@ func _physics_process(delta: float) -> void:
 	global_position = pivot + global_basis.x * shoulder
 	_spring.spring_length = lerpf(_spring.spring_length, length, 8.0 * delta)
 	camera.fov = lerpf(camera.fov, fov, 6.0 * delta)
+	var haste := smoothstep(12.0, 50.0, vehicle.linear_velocity.length()) if vehicle != null and not cinematic else 0.0
+	_blur_rect.visible = haste > 0.0 and DayNight.quality >= 1
+	_blur.set_shader_parameter(&"strength", haste * 0.11)
 	if cinematic and vehicle != null:
 		_update_cinematic()
 

@@ -10,10 +10,16 @@ const SEA := Rect2(500.0, 5800.0, 11000.0, 5700.0) # au large de Marseille ; les
 const COAST := Rect2(9400.0, 5800.0, 2100.0, 4600.0) # arrière-pays marseillais
 const SEA_LEVEL: float = -1.2
 const SIGNAL_CYCLE: float = 30.0
+## [fichier, emprise dans le monde, aspect] ; échelle au sol 0,6 et 0,35 : à taille réelle, la brume les effacerait.
+const RELIEFS: Array = [
+	["calanques", Rect2(3200.0, 11405.0, 7200.0, 6000.0), {"rise": 0.8, "rock": Color(0.60, 0.57, 0.51), "wood": Color(0.24, 0.28, 0.15)}],
+	["belledonne", Rect2(11300.0, -4900.0, 8400.0, 8400.0), {"rise": 0.62, "snow": 950.0, "rock": Color(0.50, 0.49, 0.48), "wood": Color(0.17, 0.25, 0.13)}],
+]
 const HIGHWAY_WIDTH: float = 18.0
 const PLOT := Vector2(190.0, 130.0) # parcelles, comme dans countryside.gdshader
 const ROAD_SIGNS: Array[String] = ["PÉAGE\nPréparez un rein", "Aire du Crachin\nWC fermés depuis 1998", "Limitation à 130\npuis 110, puis 80, puis 130", "Travaux\nMerci de votre patience (1987)",
 	"Contrôle radar\nSouriez, c'est 135 €", "Bouchon 4 km\nVenez comme vous êtes", "Prochaine sortie\nC'était celle d'avant", "Aire des Trois Platanes\nSandwich triangle : 14 €", "Bison Fuité\ndéconseille la France", "Voie du milieu\nn'est pas une résidence"]
+const SHOP_LIGHTS: int = 24 # idem pour les vitrines
 const LAMP_LIGHTS: int = 36 # lumières de lampadaires actives, réparties autour de la caméra
 const TEST_AREA: Vector3 = Vector3(-10500.0, 0.0, -10000.0) # campagne déserte (auto-test)
 const SIGNAL_COLORS: Array[Color] = [Color(0.1, 1.0, 0.35), Color(1.0, 0.6, 0.05), Color(1.0, 0.08, 0.05)]
@@ -45,7 +51,8 @@ var _signal_mats: Array[Material] = []
 var _signal_state: PackedInt32Array = PackedInt32Array([-1, -1])
 var _body: StaticBody3D
 var _unit_box: BoxMesh = ProcMesh.box(Vector3.ONE)
-var _street_lights: Array[SpotLight3D] = []
+var _street_lights: Array[Light3D] = []
+var _shop_lights: Array[Light3D] = []
 var _lamp_timer: float = 0.0
 
 
@@ -76,19 +83,31 @@ func _ready() -> void:
 		add_child(city)
 		cities.append(city)
 	_build_countryside()
+	_build_reliefs()
 	_build_highways()
 	for i: int in LAMP_LIGHTS:
 		var l := SpotLight3D.new()
 		l.rotation.x = -PI * 0.5
 		l.light_color = Color(1.0, 0.70, 0.40)
-		l.light_energy = 14.0
-		l.spot_range = 20.0
+		l.light_energy = 20.0
+		l.spot_range = 24.0
 		l.spot_angle = 68.0
 		l.spot_angle_attenuation = 0.7
-		l.light_volumetric_fog_energy = 0.6
+		l.light_specular = 0.07 # la lanterne elle-même se reflète déjà
+		l.light_volumetric_fog_energy = 1.6
 		l.visible = false
 		add_child(l)
 		_street_lights.append(l)
+	for i: int in SHOP_LIGHTS:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.80, 0.55) if i % 3 > 0 else Color(0.78, 0.88, 1.0)
+		l.light_energy = 2.0
+		l.light_specular = 0.2 # le reflet vient déjà de la vitrine elle-même
+		l.omni_range = 9.0
+		l.omni_attenuation = 1.3
+		l.visible = false
+		add_child(l)
+		_shop_lights.append(l)
 	day_night = DayNight.new()
 	add_child(day_night)
 	_update_signals()
@@ -100,25 +119,26 @@ func _process(delta: float) -> void:
 	_lamp_timer -= delta
 	if _lamp_timer <= 0.0:
 		_lamp_timer = 0.4
-		_update_street_lights()
+		_place_lights(_street_lights, false)
+		_place_lights(_shop_lights, true)
 
 
-## Place les lumières sur les lanternes les plus proches de la caméra : une par lampadaire serait trop cher.
-func _update_street_lights() -> void:
+## Place les lumières sur les lanternes ou les vitrines les plus proches de la caméra : une par lampadaire serait trop cher.
+func _place_lights(pool: Array[Light3D], shops: bool) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var i := city_index_at(cam.global_position) if cam != null else -1
 	var near: Array[Vector4] = []
 	if DayNight.lights_on and i >= 0:
 		var at := cam.global_position - cam.global_basis.z * 25.0
-		for p: Vector3 in cities[i].lamps():
+		for p: Vector3 in cities[i].lamps(shops):
 			var d := p.distance_squared_to(at)
 			if d < 10000.0:
 				near.append(Vector4(p.x, p.y, p.z, d))
 		near.sort_custom(func(a: Vector4, b: Vector4) -> bool: return a.w < b.w)
-	for k: int in _street_lights.size():
-		_street_lights[k].visible = k < near.size()
+	for k: int in pool.size():
+		pool[k].visible = k < near.size()
 		if k < near.size():
-			_street_lights[k].global_position = Vector3(near[k].x, near[k].y, near[k].z)
+			pool[k].global_position = Vector3(near[k].x, near[k].y, near[k].z)
 
 
 func city_index_at(pos: Vector3) -> int:
@@ -192,7 +212,7 @@ func _build_countryside() -> void:
 	xs.sort()
 	zs.sort()
 	var field := ProcMesh.shader_material("res://src/world/shaders/countryside.gdshader", {"ground_c": load(Assets.TEX + "sols_c.png"), "ground_n": load(Assets.TEX + "sols_n.png")})
-	var water := ProcMesh.shader_material(CityGenerator.WATER)
+	var water := ProcMesh.shader_material(CityGenerator.WATER, {"open_sea": 1.0, "deep": Color(0.05, 0.17, 0.22)})
 	for i: int in xs.size() - 1:
 		for j: int in zs.size() - 1:
 			var r := Rect2(xs[i], zs[j], xs[i + 1] - xs[i], zs[j + 1] - zs[j])
@@ -204,6 +224,27 @@ func _build_countryside() -> void:
 			plane.size = r.size
 			ProcMesh.part(self, plane, Vector3(c.x, SEA_LEVEL if wet else 0.0, c.y), water if wet else field)
 			ProcMesh.add_shape(_body, ProcMesh.box_shape(Vector3(r.size.x, 6.0, r.size.y)), Transform3D(Basis(), Vector3(c.x, -12.0 if wet else -3.0, c.y)))
+
+
+## Vrais massifs au-delà du monde jouable (tools/relief.py) : Calanques au sud de Marseille, chaîne de Belledonne à l'est de Lyon.
+## Décor seulement : personne ne peut y aller, donc sans collision.
+func _build_reliefs() -> void:
+	var offing := PlaneMesh.new()
+	offing.size = Vector2(19000.0, 9000.0)
+	ProcMesh.part(self, offing, Vector3(6000.0, SEA_LEVEL - 0.05, EXTENT + 4500.0), ProcMesh.shader_material(CityGenerator.WATER, {"open_sea": 1.0, "deep": Color(0.05, 0.17, 0.22)}))
+	for r: Array in RELIEFS:
+		var img := Image.create_from_data(512, 512, false, Image.FORMAT_RH, FileAccess.get_file_as_bytes("res://assets/cities/relief_%s.bin" % r[0]))
+		img.generate_mipmaps()
+		var area: Rect2 = r[1]
+		var look: Dictionary = r[2]
+		look = look.merged({"height": ImageTexture.create_from_image(img), "span": area.size})
+		var plane := PlaneMesh.new()
+		plane.size = area.size
+		plane.subdivide_width = 254
+		plane.subdivide_depth = 254
+		plane.custom_aabb = AABB(Vector3(-area.size.x * 0.5, -40.0, -area.size.y * 0.5), Vector3(area.size.x, 1600.0, area.size.y))
+		var mi := ProcMesh.part(self, plane, Vector3(area.get_center().x, 0.0, area.get_center().y), ProcMesh.shader_material("res://src/world/shaders/relief.gdshader", look))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _gate(city: int, local: Vector2) -> PackedVector2Array:

@@ -18,7 +18,7 @@ Action-aventure 3D en monde ouvert (Godot 4.3+, GDScript typé strict). Les vill
 
 ## Le monde
 
-Cinq villes et leurs banlieues à l'échelle réelle (rues, bâtiments, hauteurs, eau, parcs et voies ferrées de la BD TOPO® de l'IGN), rapprochées les unes des autres. Entre elles : parcelles, haies, fermes, villages, éoliennes et autoroutes. Le relief est plat, sauf les buttes de Montmartre, de Fourvière et de la Garde.
+Cinq villes et leurs banlieues à l'échelle réelle (rues, bâtiments, hauteurs, eau, parcs et voies ferrées de la BD TOPO® de l'IGN), rapprochées les unes des autres. Entre elles : parcelles, haies, fermes, villages, éoliennes et autoroutes. Le relief est plat, sauf les buttes de Montmartre, de Fourvière et de la Garde. À l'horizon, deux vrais massifs (altitudes RGE ALTI® de l'IGN, rapprochés et sans accès) : les Calanques au sud de Marseille, Belledonne à l'est de Lyon.
 
 | Ville | Monuments modélisés |
 |---|---|
@@ -40,7 +40,7 @@ Cinq villes et leurs banlieues à l'échelle réelle (rues, bâtiments, hauteurs
 
 Dans les cités : barres et tours à loggias, linge, paraboles, halls, city-stades, aires de jeux, parkings, et des habitants qui discutent au pied des immeubles. Les noms des cités et du lotissement sont inventés.
 
-Rues à feux synchronisés (cycle de 30 s), trottoirs, lampadaires au sodium, arbres, ponts et quais. Fenêtres éclairées la nuit, chaussée mouillée et flaques réfléchissantes (SSR) sous la pluie, adhérence des voitures réduite à 0,65.
+Rues à feux synchronisés (cycle de 30 s), trottoirs, lampadaires au sodium, arbres, ponts et quais. La nuit : fenêtres et enseignes allumées, tubes au néon, vitrines qui éclairent le trottoir, guirlandes dans les arbres de certaines avenues. Sous la pluie : chaussée miroir et flaques (SSR), gouttes sur les carrosseries, eau soulevée par les roues, adhérence des voitures réduite à 0,65.
 
 ## Vie en ville
 
@@ -180,15 +180,15 @@ Touches de debug : **F6** pluie on/off, **F7** +1 heure, **F8** téléportation 
 - **Metal** : sur Apple Silicon, Godot 4.4+ propose un pilote Metal natif (Paramètres du projet → Rendering → Rendering Device → Driver.macos). Godot 4.3 passe par Vulkan/MoltenVK.
 - **Véhicule** : 1 450 kg, propulsion, boîte auto 5 rapports avec coupure de couple et vibration au passage, direction qui se durcit avec la vitesse, adhérence `grip` (1.0 sur sec, 0.65 sur mouillé, pilotée par la météo). Dégâts localisés : carrosserie enfoncée au point d'impact, choc avant = perte de puissance et fumée, choc latéral violent ou balle dans une roue = crevaison.
 - **Couches de collision** : 1 = monde et joueur, 2 = véhicules, 4 = passants, 8 = ragdolls. Les passants ne bloquent pas les voitures : un choc est détecté par proximité dans la boîte locale du véhicule.
-- **Rendu réaliste** : ciel procédural (soleil, lune, étoiles, nuages), tonemapping ACES, SSAO + SSIL, SSR, brouillard volumétrique, profondeur de champ lointaine. Menu pause → **Graphismes** : Bas (FSR 0,75, sans SSAO/SSR), Moyen, Élevé (défaut, + SSIL et profondeur de champ), Ultra (+ SDFGI, illumination globale temps réel, coûteux).
-- **Modèles** (`tools/*.py`, Blender en module Python : `pip install bpy scikit-image scipy pillow fast_simplification`) : `cars.py` (4 voitures, ~20 000 triangles chacune avec habitacle, optiques et roues, plus une version lointaine), `props.py` (mobilier urbain, équipements d'immeuble, arbres), `textures.py` (matières calculées, enseignes et affiches). Sans Blender (`pip install numpy scipy shapely pillow requests mapbox_earcut fast_simplification pyproj matplotlib`) : `monuments.py assets/monuments [noms]` (monuments et campagne, plus un volume `.ao` des creux qui sert à la patine), `facades.py assets/props` (pièces de façade), `statues.py` et `people.py` (données MakeHuman à fournir : statues, 28 personnages : corps, posture, plis des vêtements, creux et relief de peau), `photos.py` (matières ambientCG), `cities_fetch.py` puis `cities.py` (téléchargement et préparation des villes ; positions des monuments dans `cities_landmarks.py`). Relancer un générateur n'est utile que pour modifier ses modèles.
+- **Rendu réaliste** : diffusion atmosphérique (couchants, voile sur les lointains), nuages volumétriques, mer à houle et écume, tonemapping ACES, bloom, étalonnage des couleurs selon l'heure, SSAO + SSIL, SSR, brouillard et faisceaux volumétriques, flou de vitesse, profondeur de champ lointaine. Menu pause → **Graphismes** : Bas (FSR 0,75, sans SSAO/SSR), Moyen, Élevé (défaut, + SSIL et profondeur de champ), Ultra (+ SDFGI, illumination globale temps réel, coûteux).
+- **Modèles** (`tools/*.py`, Blender en module Python : `pip install bpy scikit-image scipy pillow fast_simplification`) : `cars.py` (4 voitures, ~20 000 triangles chacune avec habitacle, optiques et roues, plus une version lointaine), `props.py` (mobilier urbain, équipements d'immeuble, arbres), `textures.py` (matières calculées, enseignes et affiches). Sans Blender (`pip install numpy scipy shapely pillow requests mapbox_earcut fast_simplification pyproj matplotlib`) : `monuments.py assets/monuments [noms]` (monuments et campagne, plus un volume `.ao` des creux qui sert à la patine), `facades.py assets/props` (pièces de façade), `statues.py` et `people.py` (données MakeHuman à fournir : statues, 28 personnages : corps, posture, plis des vêtements, creux et relief de peau), `photos.py` (matières ambientCG), `relief.py` (massifs à l'horizon), `cities_fetch.py` puis `cities.py` (téléchargement et préparation des villes ; positions des monuments dans `cities_landmarks.py`). Relancer un générateur n'est utile que pour modifier ses modèles.
 - **Façades** : `facades.py` modélise une cinquantaine de pièces (fenêtres à croisée, clé et mascaron, persiennes, lambrequins lyonnais, garde-corps en ferronnerie, balcons filants, corniches, génoises, portes cochères, devantures, lucarnes, souches), assemblées par ville et par époque (`STYLES` et `REGIONS` dans `city_generator.gd`). `murs.gdshader` perce les murs à moins de 60 m pour laisser voir ces pièces, puis les dessine lui-même au-delà. Pierre de taille : joints et refends calculés (`facade_commun.gdshaderinc` pour les immeubles, `surface.gdshader` pour les monuments).
 - **Coût d'affichage** : 2 à 7 millions de triangles, jusqu'à 4 400 appels de dessin et environ 1 Go de mémoire vidéo par image, ombres comprises. Si le Mac peine, baisser Graphismes dans le menu pause.
 - **Audio** : tout est synthétisé au lancement (`AudioStreamGenerator` pour la radio et le moteur, `AudioStreamWAV` pour les bruitages).
 
 ## Sources et licences
 
-- **Villes** : BD TOPO® © IGN, [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), via la Géoplateforme (extraits simplifiés et adaptés au jeu).
+- **Villes et massifs** : BD TOPO® et RGE ALTI® © IGN, [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), via la Géoplateforme (extraits simplifiés et adaptés au jeu).
 - **Matières photo** : [ambientCG](https://ambientcg.com), CC0.
 - **Corps, visages, peaux, statues** : [MakeHuman](http://www.makehumancommunity.org), CC0.
 - **Vêtements et coiffures de la communauté MakeHuman** ([paquets](https://static.makehumancommunity.org/assets/assetpacks.html)), adaptés (simplifiés, recolorés) :

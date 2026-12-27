@@ -32,7 +32,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cam = Camera3D.new()
 	_cam.top_level = true
-	_cam.far = 3000.0
+	_cam.far = 16000.0
 	hud.player.get_parent().add_child.call_deferred(_cam)
 	_build_wheel()
 

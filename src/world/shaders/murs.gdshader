@@ -109,7 +109,11 @@ void fragment() {
 			rough = 0.45;
 			ao = 1.0;
 			nrm = vec3(0.0, 0.0, 1.0);
-			emit = col * night * 0.55;
+			emit = col * night * 1.2 / (0.7 + 1.6 * dot(col, vec3(0.3, 0.6, 0.1))); // un fond blanc n'écrase pas son texte
+			float hue = hash(vec2(seed * 57.0, face)); // tubes au néon en haut et en bas du bandeau
+			vec3 neon = hue < 0.3 ? vec3(1.0, 0.10, 0.22) : (hue < 0.55 ? vec3(0.08, 0.65, 1.0) : (hue < 0.75 ? vec3(0.1, 1.0, 0.45) : vec3(1.0, 0.42, 0.08)));
+			float tube = smoothstep(0.38, 0.41, abs(band - 0.5)) * (1.0 - smoothstep(0.43, 0.46, abs(band - 0.5)));
+			emit = mix(emit, neon * night * 6.0, tube * step(0.25, fract(hue * 9.0)));
 		}
 	} else if (has && old && abs(p.x) < h.x + 0.14 && p.y > -h.y - 0.14 && p.y < h.y + 0.16) { // encadrement de pierre, vu de loin
 		col = mix(wall, vec3(0.52, 0.49, 0.42), matter > 0.5 ? 0.7 : 0.1) * 1.04;

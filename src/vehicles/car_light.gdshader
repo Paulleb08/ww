@@ -31,7 +31,7 @@ void fragment() {
 		vec3 c = white ? vec3(0.62, 0.60, 0.58) : (amber ? vec3(0.65, 0.22, 0.02) : vec3(0.42, 0.012, 0.012));
 		ALBEDO = c * cell;
 		ROUGHNESS = 0.12;
-		float lit = (white || amber) ? 0.0 : glow * 1.3 + brake * 6.0;
+		float lit = (white || amber) ? 0.0 : glow * 3.5 + brake * 9.0;
 		EMISSION = vec3(1.0, 0.03, 0.02) * lit * cell;
 	}
 	SPECULAR = 0.7;

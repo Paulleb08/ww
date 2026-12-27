@@ -4,6 +4,7 @@ shader_type spatial;
 #include "res://src/world/shaders/common_noise.gdshaderinc"
 
 global uniform float wetness;
+global uniform float night;
 
 uniform sampler2DArray ground_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray ground_n : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -23,8 +24,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 n = normalize(cross(dFdy(wpos), dFdx(wpos))); // facettes : les sommets sont partagés entre pans
-	n *= dot(n, CAMERA_POSITION_WORLD - wpos) < 0.0 ? -1.0 : 1.0;
+	vec3 n = normalize(cross(dFdy(VERTEX), dFdx(VERTEX))); // facettes : les sommets sont partagés entre pans
+	n = mat3(INV_VIEW_MATRIX) * (dot(n, VERTEX) > 0.0 ? -n : n); // repère caméra : loin de l'origine, wpos manque de précision
 	vec3 t = vec3(1.0, 0.0, 0.0);
 	vec3 b = vec3(0.0, 0.0, 1.0);
 	bool roof = layer >= 8.0 && layer <= 9.0 || layer == ZINC;
@@ -69,12 +70,13 @@ void fragment() {
 		col *= 1.0 - 0.35 * spot * step(0.72, hash(g + 9.0));
 	}
 	float up = smoothstep(0.3, 0.9, n.y);
-	float w = wetness * mix(0.4, 1.0, up) * (layer == 3.0 ? 0.4 : 1.0);
-	float puddle = n.y > 0.97 && !roof && layer != 3.0 ? wetness * smoothstep(0.62, 0.74, noise(wpos.xz * 0.23) * 0.7 + noise(wpos.xz * 0.9) * 0.3 + wetness * 0.06 - (nt.b - 0.8) * 0.3) : 0.0;
+	float wet = max(wetness, 0.6 * night);
+	float w = wet * mix(0.4, 1.0, up) * (layer == 3.0 ? 0.4 : 1.0);
+	float puddle = n.y > 0.97 && !roof && layer != 3.0 ? wet * smoothstep(0.58, 0.72, noise(wpos.xz * 0.23) * 0.7 + noise(wpos.xz * 0.9) * 0.3 + wet * 0.08 - (nt.b - 0.8) * 0.3) : 0.0;
 	ALBEDO = col * (1.0 - 0.42 * w) * (1.0 - 0.3 * puddle);
-	ROUGHNESS = mix(mix(rough, rough * 0.42, w), 0.03, puddle);
+	ROUGHNESS = mix(mix(rough, rough * 0.34, w), 0.03, puddle);
 	METALLIC = metal;
-	SPECULAR = layer == 3.0 ? 0.02 : mix(0.15, 0.5, max(w, puddle));
+	SPECULAR = layer == 3.0 ? 0.02 : mix(0.15, 1.0, max(w * 0.6, puddle));
 	AO = nt.b;
 	AO_LIGHT_AFFECT = 0.4;
 	d *= 1.0 - puddle;
