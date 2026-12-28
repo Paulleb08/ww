@@ -19,6 +19,7 @@ const WEAPONS: Array[Dictionary] = [
 	{"name": "Pistolet", "damage": 25.0, "rate": 0.22, "mag": 15, "reserve": 60, "reload": 1.3, "range": 90.0, "spread": 0.012, "pellets": 1, "impulse": 12.0, "auto": false, "rumble": 0.35},
 	{"name": "Pistolet-mitrailleur", "damage": 14.0, "rate": 0.08, "mag": 30, "reserve": 120, "reload": 1.8, "range": 70.0, "spread": 0.03, "pellets": 1, "impulse": 8.0, "auto": true, "rumble": 0.25},
 	{"name": "Fusil à pompe", "damage": 12.0, "rate": 0.9, "mag": 6, "reserve": 24, "reload": 2.4, "range": 25.0, "spread": 0.08, "pellets": 8, "impulse": 6.0, "auto": false, "rumble": 0.8},
+	{"name": "Grenade", "damage": 0.0, "rate": 0.8, "mag": 1, "reserve": 5, "reload": 0.7, "range": 0.0, "spread": 0.0, "pellets": 0, "impulse": 0.0, "auto": false, "rumble": 0.1, "throw": 15.0},
 ]
 
 var hero: int = 0
@@ -53,7 +54,7 @@ func _ready() -> void:
 	add_to_group(&"player")
 	add_to_group(&"needs_ground")
 	collision_mask = 1 | 2 | 4 # décor, véhicules, passants
-	floor_max_angle = deg_to_rad(60.0) # monte les bordures de trottoir (15 cm) sans saut
+	floor_max_angle = deg_to_rad(68.0) # monte les bordures de trottoir (15 cm) sans saut
 	_shape = CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.32
@@ -222,6 +223,10 @@ func _try_fire() -> void:
 			_start_reload()
 			return
 		mag[weapon_index] -= 1
+		if w.has("throw"):
+			_fire_cooldown = w["rate"]
+			_throw(w["throw"])
+			return
 		_flash_timer = 0.05
 		Sfx.play(get_parent(), &"shot", global_position + Vector3.UP * 1.4, 0.0, 1.25 if weapon_index == 2 else (0.8 if weapon_index == 3 else 1.0))
 		get_tree().call_group(&"pedestrians", &"hear_shot", global_position)
@@ -242,9 +247,31 @@ func _try_fire() -> void:
 	GameInput.rumble(kick * 0.5, kick, 0.08)
 
 
+## Grenade : lancée vers le réticule, rebondit, explose après 2,6 s.
+func _throw(speed: float) -> void:
+	var ball := RigidBody3D.new()
+	ball.collision_layer = 8
+	ball.collision_mask = 1 | 2 | 8
+	ball.mass = 0.4
+	ball.angular_damp = 2.0
+	ball.continuous_cd = true
+	ProcMesh.add_shape(ball, ProcMesh.box_shape(Vector3(0.09, 0.12, 0.09)), Transform3D.IDENTITY)
+	ProcMesh.part(ball, ProcMesh.box(Vector3(0.075, 0.12, 0.075)), Vector3.ZERO, ProcMesh.material(Color(0.05, 0.065, 0.035), 0.6))
+	ProcMesh.part(ball, ProcMesh.box(Vector3(0.03, 0.05, 0.03)), Vector3.UP * 0.08, ProcMesh.material(Color(0.3, 0.3, 0.28), 0.4))
+	get_parent().add_child(ball)
+	ball.global_position = global_position + Vector3.UP * 1.55 - global_basis.z * 0.5
+	ball.linear_velocity = velocity + (-rig.camera.global_basis.z + Vector3.UP * 0.28).normalized() * speed
+	ball.angular_velocity = Vector3(randf_range(-9.0, 9.0), randf_range(-9.0, 9.0), randf_range(-9.0, 9.0))
+	get_tree().create_timer(2.6, false, true).timeout.connect(func() -> void:
+		World.explode(ball.global_position, true)
+		ball.queue_free())
+
+
 func _apply_hit(hit: Dictionary, dir: Vector3, damage: float, impulse: float) -> void:
 	var collider: Object = hit["collider"]
 	var pos: Vector3 = hit["position"]
+	if collider is StaticBody3D:
+		collider = World.wake(pos, collider)
 	if collider.has_method(&"apply_damage"):
 		collider.call(&"apply_damage", damage, pos)
 	if collider is RigidBody3D:
@@ -313,9 +340,11 @@ func _try_enter_vehicle() -> bool:
 	for node: Node in get_tree().get_nodes_in_group(&"vehicles"):
 		var v := node as Vehicle
 		var d := global_position.distance_to(v.global_position)
-		if d < best_dist and v.driver == null:
+		if d < best_dist and v.driver == null and not v.exploded:
 			best = v
 			best_dist = d
+	if best == null:
+		best = World.wake(global_position, null, ENTER_RANGE) as Vehicle # voiture garée le long du trottoir
 	if best == null:
 		return false
 	if best.ai != null: # conducteur PNJ : car-jacking

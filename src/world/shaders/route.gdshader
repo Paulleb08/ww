@@ -3,6 +3,8 @@
 shader_type spatial;
 #include "res://src/world/shaders/common_noise.gdshaderinc"
 
+#include "res://src/world/shaders/crater.gdshaderinc"
+
 global uniform float wetness;
 global uniform float night;
 
@@ -57,6 +59,13 @@ void fragment() {
 	}
 	float worn = smoothstep(0.25, 0.6, noise(p * 1.9) * 0.45 + noise(p * 11.0) * 0.45 + 0.22) * (0.65 + 0.35 * n.b);
 	col = mix(col, vec3(0.60, 0.59, 0.55), paint * worn * 0.92);
+	vec2 scar = crater(wpos);
+	if (scar.x > 0.0) { // enrobé brûlé, arraché au centre
+		col *= 1.0 - 0.94 * scar.x;
+		float torn = smoothstep(0.35, 0.6, scar.y);
+		col = mix(col, vec3(0.030, 0.026, 0.022) * (0.5 + noise(p * 7.0)), torn);
+		bump += torn * vec2(noise(p * 5.0) - 0.5, noise(p * 5.0 + 9.0) - 0.5) * 1.6;
+	}
 	float wet = max(wetness, 0.75 * night); // la nuit, humidité et arroseuses : la chaussée renvoie les lumières
 	float puddle = wet * smoothstep(0.68, 0.80, noise(p * 0.12) * 0.7 + noise(p * 0.5) * 0.3 + wet * 0.16 - 0.05 * paint);
 	float mirror = max(puddle * 0.9, 0.16 * wet); // eau traitée comme un métal sombre : un vrai diélectrique ne reflète presque rien sous la caméra

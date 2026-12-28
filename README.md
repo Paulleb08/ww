@@ -1,6 +1,6 @@
 # HEXAGONE : DE LA LOIRE À LA SEINE
 
-Action-aventure 3D en monde ouvert (Godot 4.3+, GDScript typé strict). Les villes sont bâties à l'échelle 1:1 sur les données ouvertes de l'IGN, les matières viennent de photos libres et les personnages de MakeHuman ; monuments, voitures, mobilier et sons sont produits par le code du projet (`tools/`). Voir *Sources et licences*.
+Action-aventure 3D en monde ouvert (Godot 4.7+, GDScript typé strict). Les villes sont bâties à l'échelle 1:1 sur les données ouvertes de l'IGN, les matières viennent de photos libres et les personnages de MakeHuman ; monuments, voitures, mobilier et sons sont produits par le code du projet (`tools/`). Voir *Sources et licences*.
 
 ## Contenu : 3 héros, 5 villes et leurs banlieues, 30 missions, 5 types de boulots, build macOS
 
@@ -45,7 +45,7 @@ Rues à feux synchronisés (cycle de 30 s), trottoirs, lampadaires au sodium, ar
 ## Vie en ville
 
 - **Trafic** : jusqu'à 12 voitures PNJ autour du joueur, qui roulent à droite, s'arrêtent aux feux rouges et contournent les fleuves par les ponts. Jusqu'à 24 passants marchent sur les trottoirs et fuient en entendant des coups de feu. Un piéton touché passe en ragdoll (11 corps articulés).
-- **Recherche** : chaque délit (tirs, agression, vol de voiture, meurtre, agression ou meurtre d'agent) ajoute de la chaleur, qui fixe le nombre d'étoiles :
+- **Recherche** : chaque délit (tirs, agression, vol de voiture, meurtre, agression ou meurtre d'agent, explosion) ajoute de la chaleur, qui fixe le nombre d'étoiles :
 
 | ★ | Unité | Voitures | Comportement |
 |---|---|---|---|
@@ -57,6 +57,9 @@ Rues à feux synchronisés (cycle de 30 s), trottoirs, lampadaires au sodium, ar
 
   Les voitures de patrouille (gyrophare, sirène) arrivent hors champ, prennent le joueur en chasse et déposent deux agents. Pour semer la police, sortez de la zone de recherche (40 m + 30 m par étoile autour de la dernière position connue), puis restez hors de vue 6 s + 2 s par étoile. Le joueur arrêté (« INTERPELLÉ ») ou tué (« HOSPITALISÉ ») réapparaît au départ de la ville, avis de recherche levé.
 - **Santé** : 100 PV ; le gilet absorbe jusqu'à 70 % des dégâts.
+- **Destruction** : grenades (cinquième arme), voitures qui prennent feu sous les balles puis explosent en chaîne. Le souffle projette passants, voitures et débris, éventre visuellement les façades (briques, pièce noircie) et creuse la chaussée ; les huit dernières traces restent visibles. On ne peut pas entrer par une brèche.
+- **Décor arrachable** : lampadaires, feux, abribus, bancs, murets, haies, poubelles et scooters cèdent au passage d'une voiture. Une voiture garée percutée, visée ou forcée devient une vraie voiture.
+- **Chemins à pied** : policiers, truands et passants en fuite contournent immeubles, mobilier et épaves. Les voitures PNJ doublent une épave qui bloque leur voie.
 - **Radio** (X en voiture) : Loire FM (électro-pop), Radio Seine (jazz manouche), Garonne Rock, Massilia Hip-Hop, puis coupé. Flash info satirique en sous-titre, hors mission. Une station au hasard s'allume en montant dans une voiture.
 
 ## Histoire et missions
@@ -116,7 +119,7 @@ Une mission échoue si le héros meurt ou est arrêté, si le véhicule de missi
 
 ## Télécharger (Mac Apple Silicon)
 
-[`Hexagone_GTA.dmg`](Hexagone_GTA.dmg) (559 Mo) : l'ouvrir et glisser Hexagone sur Applications (voir *Installation sur Mac* ci-dessous).
+[`Hexagone_GTA.dmg`](Hexagone_GTA.dmg) (525 Mo, macOS 13 ou plus, puce Apple) : l'ouvrir et glisser Hexagone sur Applications (voir *Installation sur Mac* ci-dessous).
 
 ## Build macOS (.dmg)
 
@@ -125,7 +128,7 @@ scripts/build_dmg.sh
 ```
 
 Le script lance l'auto-test, puis exporte l'application (Apple Silicon, signée ad hoc), la renomme `Hexagone.app` et crée `Hexagone_GTA.dmg` avec un raccourci vers `/Applications`. Il faut :
-- Godot 4.3 ou plus, détecté automatiquement ou indiqué par `GODOT=/Applications/Godot.app/Contents/MacOS/Godot` ;
+- Godot 4.7 ou plus, détecté automatiquement ou indiqué par `GODOT=/Applications/Godot.app/Contents/MacOS/Godot` ;
 - ses modèles d'export : dans l'éditeur, *Éditeur → Gérer les modèles d'export*.
 
 `--skip-tests` saute l'auto-test. Sous Linux (sans `hdiutil`), l'image est écrite au même format (UDZO) par `scripts/make_dmg.py` (`apt install xorriso hfsprogs`), et l'application est signée ad hoc en SHA-256 par `scripts/sign_adhoc.py` (la signature de l'export Godot sous Linux est refusée par macOS : « endommagé »).
@@ -137,14 +140,14 @@ Le script lance l'auto-test, puis exporte l'application (Apple Silicon, signée 
 
 ## Lancer
 
-Ouvrir `project.godot` dans Godot 4.3 ou plus, puis F5. Auto-test headless. La première commande met à jour le cache des classes, nécessaire après un clone ou un ajout de script :
+Ouvrir `project.godot` dans Godot 4.7 ou plus, puis F5. Auto-test headless. La première commande met à jour le cache des classes, nécessaire après un clone ou un ajout de script :
 
 ```bash
 godot --headless --path . --editor --quit
 godot --headless --path . res://tests/selftest.tscn
 ```
 
-`PART=monde` ou `PART=missions` devant la seconde commande n'en lance qu'une moitié (à exécuter en parallèle).
+`PART=monde`, `PART=missions` ou `PART=decor` devant la seconde commande n'en lance qu'une partie (à exécuter en parallèle).
 
 ## Contrôles
 
@@ -176,10 +179,12 @@ Touches de debug : **F6** pluie on/off, **F7** +1 heure, **F8** téléportation 
 
 ## Notes techniques
 
-- **Physique** : `physics/3d/physics_engine="Jolt Physics"`. Jolt est intégré à partir de Godot 4.4. Sous 4.3, Godot repasse sans erreur sur GodotPhysics.
-- **Metal** : sur Apple Silicon, Godot 4.4+ propose un pilote Metal natif (Paramètres du projet → Rendering → Rendering Device → Driver.macos). Godot 4.3 passe par Vulkan/MoltenVK.
+- **Physique** : Jolt, intégré à Godot. (Avant le passage à Godot 4.7, le jeu tournait en réalité sur GodotPhysics : la 4.3 ne contient pas Jolt.)
+- **Explosions** : `World.explode()` applique le souffle, `blast.gd` et `flame.gdshader` dessinent feu et fumée, `crater.gdshaderinc` marque murs et sols. Le mobilier reste en MultiMesh ; `CityGenerator.smash()` n'en sort une pièce que lorsqu'elle cède.
+- **Recherche de chemin** (`src/ai/nav.gd`) : Recast, intégré à Godot, sur un carré de 150 m autour du joueur, calculé dans un fil séparé.
+- **Metal** : Godot 4.7 utilise le pilote Metal natif sur Apple Silicon (la 4.3 passait par Vulkan/MoltenVK).
 - **Véhicule** : 1 450 kg, propulsion, boîte auto 5 rapports avec coupure de couple et vibration au passage, direction qui se durcit avec la vitesse, adhérence `grip` (1.0 sur sec, 0.65 sur mouillé, pilotée par la météo). Dégâts localisés : carrosserie enfoncée au point d'impact, choc avant = perte de puissance et fumée, choc latéral violent ou balle dans une roue = crevaison.
-- **Couches de collision** : 1 = monde et joueur, 2 = véhicules, 4 = passants, 8 = ragdolls. Les passants ne bloquent pas les voitures : un choc est détecté par proximité dans la boîte locale du véhicule.
+- **Couches de collision** : 1 = monde et joueur, 2 = véhicules, 4 = passants, 8 = ragdolls et débris. Les passants ne bloquent pas les voitures : un choc est détecté par proximité dans la boîte locale du véhicule.
 - **Rendu réaliste** : diffusion atmosphérique (couchants, voile sur les lointains), nuages volumétriques, mer à houle et écume, tonemapping ACES, bloom, étalonnage des couleurs selon l'heure, SSAO + SSIL, SSR, brouillard et faisceaux volumétriques, flou de vitesse, profondeur de champ lointaine. Menu pause → **Graphismes** : Bas (FSR 0,75, sans SSAO/SSR), Moyen, Élevé (défaut, + SSIL et profondeur de champ), Ultra (+ SDFGI, illumination globale temps réel, coûteux).
 - **Modèles** (`tools/*.py`, Blender en module Python : `pip install bpy scikit-image scipy pillow fast_simplification`) : `cars.py` (4 voitures, ~20 000 triangles chacune avec habitacle, optiques et roues, plus une version lointaine), `props.py` (mobilier urbain, équipements d'immeuble, arbres), `textures.py` (matières calculées, enseignes et affiches). Sans Blender (`pip install numpy scipy shapely pillow requests mapbox_earcut fast_simplification pyproj matplotlib`) : `monuments.py assets/monuments [noms]` (monuments et campagne, plus un volume `.ao` des creux qui sert à la patine), `facades.py assets/props` (pièces de façade), `statues.py` et `people.py` (données MakeHuman à fournir : statues, 28 personnages : corps, posture, plis des vêtements, creux et relief de peau), `photos.py` (matières ambientCG), `relief.py` (massifs à l'horizon), `cities_fetch.py` puis `cities.py` (téléchargement et préparation des villes ; positions des monuments dans `cities_landmarks.py`). Relancer un générateur n'est utile que pour modifier ses modèles.
 - **Façades** : `facades.py` modélise une cinquantaine de pièces (fenêtres à croisée, clé et mascaron, persiennes, lambrequins lyonnais, garde-corps en ferronnerie, balcons filants, corniches, génoises, portes cochères, devantures, lucarnes, souches), assemblées par ville et par époque (`STYLES` et `REGIONS` dans `city_generator.gd`). `murs.gdshader` perce les murs à moins de 60 m pour laisser voir ces pièces, puis les dessine lui-même au-delà. Pierre de taille : joints et refends calculés (`facade_commun.gdshaderinc` pour les immeubles, `surface.gdshader` pour les monuments).

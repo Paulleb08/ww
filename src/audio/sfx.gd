@@ -1,6 +1,6 @@
 class_name Sfx
 ## Bruitages synthétisés au premier usage (AudioStreamWAV en mémoire, aucun fichier) :
-## coups de feu, choc de carrosserie, impact sur un corps et sirène deux tons (en boucle).
+## coups de feu, explosion, choc de carrosserie, impact sur un corps et sirène deux tons (en boucle).
 
 const RATE: int = 22050
 
@@ -27,7 +27,7 @@ static func play(parent: Node, id: StringName, pos: Vector3, volume_db: float = 
 
 
 static func _synth(id: StringName) -> AudioStreamWAV:
-	var length := 1.2 if id == &"siren" else (0.6 if id == &"crash" else 0.4)
+	var length := 1.2 if id == &"siren" else (0.6 if id == &"crash" else (2.6 if id == &"blast" else 0.4))
 	var n := int(length * RATE)
 	var data := PackedByteArray()
 	data.resize(n * 2)
@@ -43,6 +43,9 @@ static func _synth(id: StringName) -> AudioStreamWAV:
 			&"crash": # tôle froissée : bruit filtré + résonances métalliques
 				low += (noise - low) * 0.12
 				v = low * exp(-t * 7.0) * 1.6 + (sin(TAU * 523.0 * t) + sin(TAU * 787.0 * t) * 0.7) * exp(-t * 9.0) * 0.25
+			&"blast": # claquement, puis grondement qui descend et roule entre les façades
+				low += (noise - low) * lerpf(0.22, 0.015, minf(t * 1.4, 1.0))
+				v = noise * exp(-t * 45.0) * 0.7 + low * exp(-t * 1.7) * 3.4 + sin(TAU * (34.0 * t + 6.0 * (1.0 - exp(-t * 7.0)))) * exp(-t * 2.6) * 0.9
 			&"hit":
 				low += (noise - low) * 0.08
 				v = low * exp(-t * 18.0) * 2.0 + sin(TAU * 95.0 * t) * exp(-t * 25.0) * 0.5

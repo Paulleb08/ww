@@ -14,6 +14,7 @@ var vehicle: Vehicle
 var aiming: bool = false
 var frozen: bool = false # la roue des personnages prend le stick droit et la souris
 var cinematic: bool = false
+var shake: float = 0.0 # souffle d'une explosion, retombe seul
 var yaw: float = 0.0
 var pitch: float = -0.2
 var camera: Camera3D
@@ -130,7 +131,9 @@ func _physics_process(delta: float) -> void:
 		fov = 50.0
 		shoulder = 0.75
 
-	rotation = Vector3(pitch, yaw, 0.0)
+	shake = move_toward(shake, 0.0, delta * 1.3)
+	var t := Time.get_ticks_msec() * 0.001
+	rotation = Vector3(pitch + sin(t * 47.0) * 0.03 * shake * shake, yaw + sin(t * 39.0) * 0.025 * shake * shake, sin(t * 31.0) * 0.03 * shake * shake)
 	global_position = pivot + global_basis.x * shoulder
 	_spring.spring_length = lerpf(_spring.spring_length, length, 8.0 * delta)
 	camera.fov = lerpf(camera.fov, fov, 6.0 * delta)

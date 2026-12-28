@@ -9,9 +9,9 @@ extends Node
 
 signal busted
 
-enum Crime { SHOTS, ASSAULT, CARJACK, MURDER, COP_ASSAULT, COP_MURDER }
+enum Crime { SHOTS, ASSAULT, CARJACK, MURDER, COP_ASSAULT, COP_MURDER, EXPLOSION }
 
-const HEAT: Array[float] = [1.0, 2.0, 1.0, 6.0, 6.0, 20.0] # par Crime
+const HEAT: Array[float] = [1.0, 2.0, 1.0, 6.0, 6.0, 20.0, 14.0] # par Crime
 const THRESHOLDS: Array[float] = [1.0, 6.0, 20.0, 45.0, 80.0]
 const SIGHT_RANGE: float = 90.0
 const DEPLOY_RANGE: float = 24.0
@@ -221,9 +221,16 @@ func _update_units(delta: float) -> void:
 	var phase := int(_blink * 5.0) % 2
 	for i: int in range(_units.size() - 1, -1, -1):
 		var u := _units[i]
-		var car := u["car"] as Vehicle
-		if not is_instance_valid(car):
+		if not is_instance_valid(u["car"]):
 			_units.remove_at(i)
+			continue
+		var car := u["car"] as Vehicle
+		if car.exploded:
+			for l: OmniLight3D in u["lights"]:
+				l.visible = false
+			_retire(u)
+			_units.remove_at(i)
+			car.add_to_group(&"woken") # épave : effacée par Traffic quand on s'éloigne
 			continue
 		var dist := car.global_position.distance_to(player.global_position)
 		if dist > DESPAWN_RANGE or (u["retired"] and dist > 150.0 and car.driver == null):

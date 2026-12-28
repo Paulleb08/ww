@@ -37,6 +37,10 @@ func _ready() -> void:
 	traffic.police = police
 	add_child(traffic)
 	add_child(police)
+	var nav := Nav.new()
+	nav.world = world
+	nav.player = player
+	add_child(nav)
 	player.died.connect(_on_player_down.bind("HOSPITALISÉ"))
 	police.busted.connect(_on_player_down.bind("INTERPELLÉ"))
 	var spawn := _home(player.hero)

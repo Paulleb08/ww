@@ -3,6 +3,8 @@
 shader_type spatial;
 #include "res://src/world/shaders/common_noise.gdshaderinc"
 
+#include "res://src/world/shaders/crater.gdshaderinc"
+
 global uniform float night;
 global uniform float wetness;
 
@@ -49,6 +51,10 @@ void vertex() {
 }
 
 void fragment() {
+	vec2 scar = crater(wpos);
+	if (scar.y > 0.0) {
+		discard; // soufflé avec le mur
+	}
 	int part = int(UV.x + 0.5);
 	float code = floor(inst.x + 0.5);
 	vec3 tint = wall_tint(floor(vec3(mod(code, 256.0), mod(code / 256.0, 256.0), code / 65536.0)) / 125.0);
@@ -105,6 +111,8 @@ void fragment() {
 		metal = part == 6 ? 0.4 : (part == 13 ? 0.9 : 0.0);
 		col *= 0.88 + 0.24 * noise(q.xy * vec2(9.0, 2.0) + seed * 40.0); // peinture légèrement passée
 	}
+	col *= 1.0 - 0.88 * scar.x;
+	emit *= 1.0 - scar.x;
 	ALBEDO = col * (1.0 - 0.15 * wetness);
 	ROUGHNESS = mix(rough, rough * 0.6, wetness);
 	METALLIC = metal;

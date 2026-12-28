@@ -6,8 +6,8 @@ extends Node
 ## conduite, choc, tir, franchissement, couverture, trottoir, pluie, voiture PNJ au feu rouge,
 ## ragdoll, piéton renversé, interpellation, tirs de la police, car-jacking, avis de recherche semé ;
 ## missions (positions sur la chaussée, déroulé complet, truands, fuyard, échec au chrono, sauvegarde),
-## téléphone, menu pause.
-## PART=monde ou PART=missions n'exécute qu'une moitié (à lancer en parallèle).
+## téléphone, menu pause ; décor destructible, explosions, grenade, chemins à pied.
+## PART=monde, missions ou decor n'exécute qu'une partie (à lancer en parallèle).
 ## Code de sortie 1 en cas d'échec.
 
 var _failures: int = 0
@@ -15,6 +15,10 @@ var _frame: int = 0
 var _main: Node3D
 var _world: World
 var _player: Player
+var _block: Vector3
+var _post: CityGenerator.Piece
+var _woken: Vehicle
+var _craters: int = 0
 var _car: Vehicle
 var _peak_speed: float = 0.0
 var _police: Police
@@ -57,7 +61,7 @@ func _physics_process(_delta: float) -> void:
 		30:
 			_player = _main.get("player")
 			_world = _main.get("world")
-			if _part != "missions":
+			if _part in ["", "monde"]:
 				_check_world()
 			_police = _main.get("police")
 			_traffic = _main.get("traffic")
@@ -76,8 +80,8 @@ func _physics_process(_delta: float) -> void:
 			_wall(Vector3(6.0, 3.0, 0.5), World.TEST_AREA + Vector3(60.0, 1.5, -1.5)) # mur haut
 			_wall(Vector3(6.0, 0.15, 20.0), World.TEST_AREA + Vector3(80.0, 0.075, -12.0)) # trottoir
 		31:
-			if _part == "missions":
-				_frame = 2499
+			if _part == "missions" or _part == "decor":
+				_frame = 2499 if _part == "missions" else 9999
 				return
 			_check(_player._try_enter_vehicle() and _player.vehicle == _car, "entrée dans le véhicule")
 			Input.action_press(&"veh_accelerate")
@@ -207,6 +211,67 @@ func _physics_process(_delta: float) -> void:
 		2500 when _part == "monde":
 			_check(_police.level == 0, "avis de recherche semé hors de vue")
 			_finish()
+		10000:
+			_police.clear()
+			_traffic.process_mode = Node.PROCESS_MODE_DISABLED
+			if _player.vehicle != null:
+				_player.exit_vehicle()
+			if _player.dead:
+				_player.revive(_player.global_position)
+			_block = _world.cities[0].street_point(Vector2(1792.0, 1129.0))
+			_world.load_now(_block, true)
+			_player.global_position = _block
+			_player.health = 100.0
+		10010:
+			_post = _nearest("lampadaire")
+			_car.linear_velocity = Vector3.ZERO
+			_car.global_transform = Transform3D(_post.xf.basis * Basis(Vector3.UP, PI * 0.5), _post.xf.origin * Vector3(1.0, 0.0, 1.0) + Vector3.UP * 0.6 - _post.xf.basis.x * 5.0)
+			_car.linear_velocity = _post.xf.basis.x * 15.0
+			Nav.path(_block, _block)
+		10035:
+			_check(_post.broken() and _car.linear_velocity.length() > 7.0 and get_tree().get_nodes_in_group(&"debris").size() >= 1, "décor : le lampadaire est arraché, la voiture passe (%.0f km/h)" % (_car.linear_velocity.length() * 3.6))
+			_post = _nearest("voiture")
+			_woken = World.wake(_post.xf.origin, null) as Vehicle
+			_check(_woken != null and _post.broken(), "décor : une voiture garée devient une vraie voiture")
+		10160:
+			_check(_woken.global_position.distance_to(_post.xf.origin) < 1.5 and _woken.global_basis.y.y > 0.95, "décor : elle reste posée sur ses roues")
+			_check_paths()
+			_victim = _spawn_ped(_woken.global_position + Vector3(0.0, 0.3, 0.0) + _woken.global_basis.x * 3.0, -1)
+			_player.global_position = _woken.global_position + _woken.global_basis.z * 30.0
+			_police.clear()
+			World.explode(_woken.global_position + _woken.global_basis.x * 1.6 + Vector3.UP * 0.3, true)
+		10165:
+			_check(not is_instance_valid(_victim) and _police.level == 3, "explosion : passant tué, avis de recherche (%d)" % _police.level)
+			_check(_woken._fuse > 0.0 and not _woken.exploded, "explosion : la voiture voisine prend feu")
+		10500:
+			_check(_woken.exploded and _woken.driver == null, "explosion : la voiture en feu finit par exploser")
+			_player.weapon_index = 4
+			_player._fire_cooldown = 0.0
+			_craters = _world._craters.size()
+			_player._try_fire()
+			_check(_player.mag[4] == 0, "grenade lancée")
+		10670:
+			_check(_world._craters.size() >= mini(_craters + 1, 8), "grenade : explose après 2,6 s")
+			_police.clear()
+			for c: Node in get_tree().get_nodes_in_group(&"vehicles") + get_tree().get_nodes_in_group(&"pedestrians"):
+				c.queue_free()
+			_player.global_position = _block
+			_player.health = 100.0
+			_cop = _spawn_ped(_hidden_spot() + Vector3.UP * 0.2, 0)
+			_cop.chase(_player)
+			var nantes := _world.cities[0]
+			var leg := 0
+			while nantes.lane(leg).get_baked_length() < 90.0 or absf(nantes.to_global(Vector3(nantes.lane(leg).sample_baked(50.0).x, 0.0, nantes.lane(leg).sample_baked(50.0).y)).distance_to(_block) - 190.0) > 50.0: # assez loin pour ne pas renverser le policier
+				leg += 2
+			_red_leg = leg
+			_ai_car = _traffic.spawn_car(nantes, leg, 12.0, Color.WHITE, AIDriver.Mode.CRUISE)
+			var wreck := _traffic.spawn_car(nantes, leg, 40.0, Color.RED, AIDriver.Mode.STOP)
+			wreck.ai.free()
+		11570: # 15 s plus tard
+			_check(is_instance_valid(_cop) and _cop.global_position.distance_to(_player.global_position) < 3.0, "poursuite à pied : le policier contourne l'îlot et rejoint le joueur (%.0f m)" % _cop.global_position.distance_to(_player.global_position))
+			var at := _world.cities[0].to_local(_ai_car.global_position)
+			_check(_ai_car.ai.leg != _red_leg or _world.cities[0].lane(_red_leg).get_closest_offset(Vector2(at.x, at.z)) > 48.0, "circulation : la voiture PNJ double l'épave")
+			_finish()
 		2500: # Police.evade_time(1) = 8 s hors de vue et hors zone
 			_check(_police.level == 0, "avis de recherche semé hors de vue")
 			_check_mission_places()
@@ -297,7 +362,10 @@ func _physics_process(_delta: float) -> void:
 			_missions.load_game()
 			_check(_missions.wallets[2] == 777 and _missions.jobs_done == 2, "ancienne sauvegarde : l'argent de Loïc est gardé")
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_missions.save_path))
-			_finish()
+			_missions.process_mode = Node.PROCESS_MODE_DISABLED
+			_frame = 9999
+			if _part == "missions":
+				_finish()
 
 
 func _finish() -> void:
@@ -424,6 +492,46 @@ func _check_radio() -> void:
 		var rms := sqrt(energy / buf.size())
 		_check(rms > 0.03 and peak <= 1.0 and not is_nan(rms), "radio %s : 1 s générée (RMS %.2f, crête %.2f)" % [Radio.STATIONS[i]["name"], rms, peak])
 	radio.tune(-1)
+
+
+func _nearest(kind: String) -> CityGenerator.Piece:
+	var best: CityGenerator.Piece = null
+	for p: CityGenerator.Piece in _world.cities[0].pieces_near(_block, 120.0):
+		if p.kind == kind and (best == null or p.xf.origin.distance_squared_to(_block) < best.xf.origin.distance_squared_to(_block)):
+			best = p
+	return best
+
+
+## Une rue voisine, à 30-60 m, cachée par un immeuble.
+func _hidden_spot() -> Vector3:
+	for k: int in 16:
+		var spot := _world.cities[0].street_point(Vector2(1792.0, 1129.0) + Vector2.from_angle(TAU * k / 16.0) * 45.0)
+		var q := PhysicsRayQueryParameters3D.create(_block + Vector3.UP, spot + Vector3.UP, 1)
+		if spot.distance_to(_block) > 30.0 and spot.distance_to(_block) < 60.0 and not _player.get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			return spot
+	return Vector3.INF
+
+
+## D'une rue à une autre, le chemin à pied contourne l'îlot : plus long que la ligne droite, sans traverser un mur.
+func _check_paths() -> void:
+	var space := _player.get_world_3d().direct_space_state
+	var tried := 0
+	var clean := 0
+	for k: int in 16:
+		var goal := _world.cities[0].street_point(Vector2(1792.0, 1129.0) + Vector2.from_angle(TAU * k / 16.0) * 55.0)
+		var q := PhysicsRayQueryParameters3D.create(_block + Vector3.UP, goal + Vector3.UP, 1)
+		if space.intersect_ray(q).is_empty() or goal.distance_to(_block) > 70.0:
+			continue
+		var way := Nav.path(_block, goal)
+		if way.is_empty() or way[-1].distance_to(goal) > 2.0:
+			continue
+		tried += 1
+		var free := true
+		for i: int in way.size() - 1:
+			q = PhysicsRayQueryParameters3D.create(way[i] + Vector3.UP, way[i + 1] + Vector3.UP, 1)
+			free = free and space.intersect_ray(q).is_empty()
+		clean += int(free)
+	_check(tried > 0 and clean == tried, "chemins à pied : %d trajets sur %d contournent les immeubles" % [clean, tried])
 
 
 func _spawn_ped(at: Vector3, tier: int) -> Pedestrian:

@@ -54,6 +54,7 @@ var _unit_box: BoxMesh = ProcMesh.box(Vector3.ONE)
 var _street_lights: Array[Light3D] = []
 var _shop_lights: Array[Light3D] = []
 var _lamp_timer: float = 0.0
+var _craters: Array[Vector4] = [] # voir crater.gdshaderinc
 
 
 ## Axe 0 = rues est-ouest, axe 1 = rues nord-sud ; jamais vert en même temps.
@@ -68,6 +69,7 @@ static func signal_state(axis: int, t: float) -> int:
 
 func _ready() -> void:
 	_current = self
+	Blast.warm()
 	for i: int in 6:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = SIGNAL_COLORS[i % 3] * 0.2
@@ -189,6 +191,122 @@ static func solid(at: Vector3) -> bool:
 		return true
 	var i := _current.city_index_at(at)
 	return i < 0 or _current.cities[i].is_solid(at)
+
+
+# --- Destruction ---------------------------------------------------------------------------------
+
+## Une voiture lancée arrache ce qu'elle va toucher : décidé juste avant le contact, sinon elle buterait comme sur un mur.
+static func ram(car: Vehicle) -> void:
+	var i := _current.city_index_at(car.global_position) if _current != null else -1
+	if i < 0:
+		return
+	var half: Vector3 = (Vehicle.KINDS[car.kind]["size"] as Vector3) * 0.5
+	var next := Transform3D(car.global_basis, car.global_position + car.linear_velocity * 0.06).affine_inverse()
+	for p: CityGenerator.Piece in _current.cities[i].pieces_near(car.global_position, 6.5):
+		if not CityGenerator.LOOSE.has(p.kind):
+			continue
+		var l := next * p.xf # boîte de la pièce vue de la voiture
+		var reach := Vector2(half.x + absf(l.basis.x.x) * p.size.x * 0.5 + absf(l.basis.z.x) * p.size.z * 0.5, half.z + absf(l.basis.x.z) * p.size.x * 0.5 + absf(l.basis.z.z) * p.size.z * 0.5)
+		if absf(l.origin.x) > reach.x or absf(l.origin.z) > reach.y:
+			continue
+		if p.kind == "voiture": # le choc lui-même est l'affaire du moteur physique
+			_current.cities[i].smash(p, Vector3.ZERO)
+			continue
+		var push := car.linear_velocity
+		car.linear_velocity *= car.mass / (car.mass + float(CityGenerator.LOOSE[p.kind]))
+		car.body_health = maxf(car.body_health - float(CityGenerator.LOOSE[p.kind]) * 0.02, 1.0)
+		_current.cities[i].smash(p, push * 1.05 + Vector3.UP * (1.0 + push.length() * 0.08))
+		Sfx.play(_current, &"crash", p.xf.origin, -4.0, 1.4)
+		if car.driver != null:
+			GameInput.rumble(0.5, 0.6, 0.15)
+
+
+## La voiture garée à cet endroit (balle, vol) devient une vraie voiture ; `otherwise` s'il n'y en a pas.
+static func wake(at: Vector3, otherwise: Object, reach: float = 0.0) -> Object:
+	var i := _current.city_index_at(at) if _current != null else -1
+	var best: CityGenerator.Piece = null
+	if i >= 0:
+		for p: CityGenerator.Piece in _current.cities[i].pieces_near(at, 6.0):
+			var l := p.xf.affine_inverse() * at
+			var inside := absf(l.x) < p.size.x * 0.5 + 0.1 and absf(l.z) < p.size.z * 0.5 + 0.1
+			if p.kind == "voiture" and (inside or p.xf.origin.distance_to(at) < reach) and (best == null or p.xf.origin.distance_squared_to(at) < best.xf.origin.distance_squared_to(at)):
+				best = p
+	return _current.cities[i].smash(best, Vector3.ZERO) if best != null else otherwise
+
+
+## Explosion : souffle sur le mobilier, les voitures, les passants, le joueur et les débris ; brèche dans les façades proches.
+static func explode(at: Vector3, by_player: bool) -> void:
+	if _current != null:
+		_current._explode(at, by_player)
+
+
+func _explode(at: Vector3, by_player: bool) -> void:
+	var blast := Blast.new()
+	blast.position = at
+	add_child(blast)
+	_craters.append(Vector4(at.x, at.y, at.z, 2.9))
+	if _craters.size() > 8:
+		_craters.pop_front()
+	for k: int in 2:
+		var m := Projection(Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO)
+		for c: int in range(k * 4, mini(k * 4 + 4, _craters.size())):
+			m[c - k * 4] = _craters[c]
+		RenderingServer.global_shader_parameter_set([&"crater_a", &"crater_b"][k], m)
+	var i := city_index_at(at)
+	if i >= 0:
+		for p: CityGenerator.Piece in cities[i].pieces_near(at, 7.0):
+			if CityGenerator.LOOSE.has(p.kind):
+				cities[i].smash(p, Vector3.ZERO if p.kind == "voiture" else _gust(at, p.xf.origin, 16.0))
+	for n: Node in get_tree().get_nodes_in_group(&"vehicles"):
+		var car := n as Vehicle
+		var k := _force(at, car.global_position, 10.0)
+		if k > 0.0:
+			car.apply_central_impulse(_gust(at, car.global_position, 9.0) * car.mass)
+			car.apply_torque_impulse(Vector3(randf_range(-1.0, 1.0), randf_range(-0.4, 0.4), randf_range(-1.0, 1.0)) * car.mass * 2.5 * k)
+			car.apply_damage(260.0 * k, car.to_global(Vector3(0.0, 0.5, 1.5)), by_player)
+		if car.ai != null and car.global_position.distance_to(at) < 60.0:
+			car.ai.flee()
+	for n: Node in get_tree().get_nodes_in_group(&"pedestrians"):
+		var ped := n as Pedestrian
+		var k := _force(at, ped.global_position, 9.0) * _shield(at, ped)
+		if k > 0.0:
+			ped.apply_damage(260.0 * k, ped.global_position + Vector3.UP, by_player, _gust(at, ped.global_position, 11.0))
+	var player := get_tree().get_first_node_in_group(&"player") as Player
+	var hurt := _force(at, player.global_position, 9.0) * _shield(at, player)
+	if hurt > 0.0:
+		player.velocity += _gust(at, player.global_position, 8.0)
+		player.apply_damage(170.0 * hurt * (0.4 if player.vehicle != null else 1.0))
+	player.rig.shake = maxf(player.rig.shake, clampf(1.6 - player.global_position.distance_to(at) / 45.0, 0.0, 1.0))
+	GameInput.rumble(player.rig.shake, player.rig.shake, 0.5)
+	var ball := SphereShape3D.new()
+	ball.radius = 9.0
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.transform.origin = at
+	q.collision_mask = 8 # débris et corps
+	for hit: Dictionary in get_world_3d().direct_space_state.intersect_shape(q, 96):
+		var rb := hit["collider"] as RigidBody3D
+		if rb != null:
+			rb.apply_central_impulse(_gust(at, rb.global_position, 10.0) * rb.mass)
+	get_tree().call_group(&"pedestrians", &"hear_shot", at)
+	if by_player:
+		get_tree().call_group(&"police", &"report", Police.Crime.EXPLOSION)
+
+
+static func _force(at: Vector3, to: Vector3, reach: float) -> float:
+	return clampf(1.0 - at.distance_to(to) / reach, 0.0, 1.0)
+
+
+## Vitesse donnée par le souffle : vers l'extérieur et vers le haut.
+static func _gust(at: Vector3, to: Vector3, speed: float) -> Vector3:
+	var away := Vector3(to.x - at.x, 0.0, to.z - at.z).normalized()
+	return (away + Vector3.UP * 0.7) * speed * (0.25 + 0.75 * _force(at, to, 10.0))
+
+
+## Un mur entre l'explosion et la cible en absorbe l'essentiel.
+func _shield(at: Vector3, target: CollisionObject3D) -> float:
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.4, target.global_position + Vector3.UP, 1, [target.get_rid()])
+	return 1.0 if get_world_3d().direct_space_state.intersect_ray(q).is_empty() else 0.15
 
 
 func _update_signals() -> void:

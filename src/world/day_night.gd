@@ -191,7 +191,7 @@ func _apply(force: bool) -> void:
 	RenderingServer.global_shader_parameter_set(&"sun_way", _sun.global_basis.z)
 	_env.fog_density = 0.0007 + 0.0045 * overcast
 	_env.volumetric_fog_albedo = Color(0.9, 0.9, 0.9)
-	_env.volumetric_fog_density = (0.0015 + 0.008 * overcast) * lerpf(1.0, 2.6, night * (1.0 - 0.6 * overcast)) # légère brume, dense sous la pluie
+	_env.volumetric_fog_density = (0.0015 + 0.008 * overcast) * lerpf(1.0, 2.6, night * (1.0 - 0.6 * overcast)) * 0.35 # légère brume, dense sous la pluie
 	_env.volumetric_fog_ambient_inject = lerpf(0.2, 0.03, night) # l'ambiance de nuit, forte, blanchirait la brume
 	_env.tonemap_exposure = lerpf(0.62 + 0.3 * overcast, 0.95, night) # pupille ouverte
 	_env.glow_intensity = lerpf(0.35, 0.65, night)

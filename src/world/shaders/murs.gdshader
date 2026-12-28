@@ -3,6 +3,8 @@
 shader_type spatial;
 #include "res://src/world/shaders/common_noise.gdshaderinc"
 
+#include "res://src/world/shaders/crater.gdshaderinc"
+
 global uniform float night;
 global uniform float wetness;
 
@@ -31,6 +33,7 @@ void vertex() {
 }
 
 void fragment() {
+	vec2 scar = crater(wpos);
 	int style = int(kind.x + 0.5);
 	float matter = floor(kind.y + 0.5);
 	int flags = int(kind.z + 0.5);
@@ -80,7 +83,7 @@ void fragment() {
 	float id = hash(vec2(ci + seed * 131.0 + face * 7.0, (rez ? -1.0 : fi) + seed * 71.0));
 	bool modelled = (street && (old || style == 5)) || style == 4 || style == 6 || style == 8;
 	if (has && abs(p.x) < h.x && abs(p.y) < h.y) {
-		if (modelled && distance(wpos, CAMERA_POSITION_WORLD) < NEAR) {
+		if (modelled && distance(wpos, CAMERA_POSITION_WORLD) < NEAR && scar.y < -0.6) { // marge : pièces et mur ne sont pas dans le même plan
 			discard;
 		}
 		vec2 e = h - abs(p);
@@ -127,6 +130,22 @@ void fragment() {
 		nrm = normalize(mix(nrm, vec3(0.0, 0.0, 1.0), blur));
 		rough = mix(rough, 0.7, blur);
 		spec = mix(spec, 0.3, blur);
+	}
+	if (scar.x > 0.0) { // suie, puis brèche : maçonnerie arrachée au bord, pièce noire et éventrée au fond
+		col *= 1.0 - 0.88 * scar.x;
+		emit *= 1.0 - scar.x;
+		rough = mix(rough, 1.0, scar.x);
+		if (scar.y > 0.0) {
+			vec3 deep = wpos + v * (0.35 / d.z);
+			bool room = crater(deep + wn * 0.35).y > 0.0;
+			vec2 brick = vec2(dot(wpos, wt) * 4.2 + 0.5 * mod(floor(y * 13.0), 2.0), y * 13.0);
+			float joint = step(0.12, fract(brick.x)) * step(0.16, fract(brick.y));
+			vec3 clay = mix(vec3(0.20, 0.18, 0.16), vec3(0.24, 0.085, 0.045) * (0.6 + 0.8 * hash(floor(brick))), joint);
+			col = room ? vec3(0.012, 0.011, 0.010) * (0.6 + noise(deep.xy * 2.0 + deep.z)) : clay * 0.55;
+			emit = vec3(0.0);
+			spec = 0.0;
+			nrm = normalize(vec3(noise(brick * 0.8) - 0.5, noise(brick * 0.8 + 9.0) - 0.5, 0.8));
+		}
 	}
 	NORMAL = normalize(mat3(VIEW_MATRIX) * (wt * nrm.x + vec3(0.0, 1.0, 0.0) * nrm.y + wn * nrm.z));
 	ALBEDO = col * (1.0 - 0.15 * wetness);

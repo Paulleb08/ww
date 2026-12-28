@@ -40,9 +40,13 @@ func _process(delta: float) -> void:
 			continue
 		var far := car.global_position.distance_to(focus) > DESPAWN
 		var wreck := car.ai == null or car.ai.stuck_time > 20.0 or car.global_basis.y.y < 0.3 or car.global_position.y < -2.0
-		if (far or wreck) and not _visible(car.global_position):
+		if (far or (wreck and car.global_position.distance_to(focus) > 60.0)) and not _visible(car.global_position):
 			car.queue_free()
 			_cars.remove_at(i)
+	for node: Node in get_tree().get_nodes_in_group(&"woken"): # voitures garées déplacées, épaves
+		var car := node as Vehicle
+		if car.driver == null and car.global_position.distance_to(focus) > DESPAWN:
+			car.queue_free()
 	var civilians := 0
 	for node: Node in get_tree().get_nodes_in_group(&"pedestrians"):
 		var ped := node as Pedestrian

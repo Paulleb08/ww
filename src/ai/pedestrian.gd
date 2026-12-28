@@ -33,6 +33,10 @@ var _fire_timer: float = 1.0
 var _dead: bool = false
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _human: HumanBody
+var _trail := PackedVector3Array() # chemin en cours (Nav)
+var _trail_time: float = 0.0
+var _detour: float = 0.0 # passant arrêté par un obstacle : il cherche son chemin un moment
+var _blind: bool = false # le dernier tir a rencontré un mur
 
 
 func _ready() -> void:
@@ -44,7 +48,7 @@ func _ready() -> void:
 		health = 60.0
 	collision_layer = 4
 	collision_mask = 1
-	floor_max_angle = deg_to_rad(60.0)
+	floor_max_angle = deg_to_rad(68.0) # bordures de 15 cm : l'arête touche la capsule à 60°
 	var col := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.3
@@ -74,9 +78,13 @@ func _physics_process(delta: float) -> void:
 					_at = step.x
 					_way = step.y
 				dir = flat.normalized()
+				_detour = 2.5 if is_on_wall() else _detour - delta
+				if _detour > 0.0:
+					dir = _way_to(global_position + flat, delta)
 		State.FLEE:
 			_flee_time -= delta
-			dir = Vector3(global_position.x - _threat.x, 0.0, global_position.z - _threat.z).normalized()
+			var away := Vector3(global_position.x - _threat.x, 0.0, global_position.z - _threat.z).normalized()
+			dir = _way_to(global_position + away * 22.0, delta)
 			speed = RUN_SPEED
 			if _flee_time <= 0.0:
 				go_home()
@@ -88,13 +96,14 @@ func _physics_process(delta: float) -> void:
 				to.y = 0.0
 				var police := _police()
 				var shooting := gang or (police != null and police.level >= 2)
-				var keep := 8.0 if shooting else 1.1
+				var keep := 8.0 if shooting and not _blind else 1.1
 				if to.length() > keep:
-					dir = to.normalized()
+					dir = _way_to(target.global_position, delta)
 					speed = RUN_SPEED * (0.6 if to.length() < keep + 4.0 else 1.0)
-				rotation.y = atan2(-to.x, -to.z)
+				if not _blind:
+					rotation.y = atan2(-to.x, -to.z)
 				if shooting and to.length() < FIRE_RANGE:
-					aiming = true
+					aiming = not _blind
 					_fire_timer -= delta
 					if _fire_timer <= 0.0:
 						_fire_timer = randf_range(0.6, 1.2)
@@ -106,6 +115,18 @@ func _physics_process(delta: float) -> void:
 	if dir.length() > 0.1 and not aiming:
 		rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), 8.0 * delta)
 	_human.pose(delta, speed if dir.length() > 0.1 else 0.0, 0.0 if aiming else NAN, false, state == State.FLEE)
+
+
+## Direction à prendre pour rejoindre `goal` en contournant murs, mobilier et voitures à l'arrêt.
+func _way_to(goal: Vector3, delta: float) -> Vector3:
+	_trail_time -= delta
+	if _trail_time <= 0.0:
+		_trail_time = randf_range(0.4, 0.7)
+		_trail = Nav.path(global_position, goal)
+	while not _trail.is_empty() and Vector2(_trail[0].x - global_position.x, _trail[0].z - global_position.z).length() < 0.5:
+		_trail.remove_at(0)
+	var to := (goal if _trail.is_empty() else _trail[0]) - global_position
+	return Vector3(to.x, 0.0, to.z).normalized()
 
 
 ## Appelé par call_group à chaque tir du joueur.
@@ -132,7 +153,7 @@ func stand_down() -> void:
 		go_home()
 
 
-func apply_damage(amount: float, at: Vector3, by_player: bool = true) -> void:
+func apply_damage(amount: float, at: Vector3, by_player: bool = true, push: Vector3 = Vector3.ZERO) -> void:
 	if _dead or hero >= 0:
 		return
 	health -= amount
@@ -145,7 +166,7 @@ func apply_damage(amount: float, at: Vector3, by_player: bool = true) -> void:
 			from = shooter.global_position
 		if by_player and police != null:
 			police.report(Police.Crime.COP_MURDER if tier >= 0 else Police.Crime.MURDER)
-		die((at - from).normalized() * 3.0 + Vector3.UP)
+		die(push if push != Vector3.ZERO else (at - from).normalized() * 3.0 + Vector3.UP)
 	else:
 		if by_player and police != null:
 			police.report(Police.Crime.COP_ASSAULT if tier >= 0 else Police.Crime.ASSAULT)
@@ -197,10 +218,11 @@ func _shoot() -> void:
 	var t: Dictionary = GANG if gang else Police.TIERS[tier]
 	var eye := global_position + Vector3.UP * 1.5
 	var aim := target.global_position + Vector3.UP * 1.2
-	Sfx.play(get_parent(), &"shot", eye, -2.0, 1.1)
 	var q := PhysicsRayQueryParameters3D.create(eye, aim, 1, [get_rid(), target.get_rid()])
-	if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
-		return # pas de ligne de tir (mur, couverture)
+	_blind = not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	if _blind:
+		return # pas de ligne de tir (mur, couverture) : il s'approche
+	Sfx.play(get_parent(), &"shot", eye, -2.0, 1.1)
 	var chance: float = t["accuracy"]
 	if target.velocity.length() > 4.0:
 		chance *= 0.6
@@ -210,7 +232,7 @@ func _shoot() -> void:
 		return
 	var damage: float = t["damage"]
 	if target.vehicle != null:
-		target.vehicle.apply_damage(damage, target.vehicle.global_position + Vector3(randf_range(-0.8, 0.8), 0.8, randf_range(-2.0, 2.0)))
+		target.vehicle.apply_damage(damage, target.vehicle.global_position + Vector3(randf_range(-0.8, 0.8), 0.8, randf_range(-2.0, 2.0)), false)
 		damage *= 0.3
 	target.apply_damage(damage, aim)
 

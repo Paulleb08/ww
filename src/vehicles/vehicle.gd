@@ -43,6 +43,7 @@ var gear: int = 1 # -1 = marche arrière
 var rpm: float = IDLE_RPM
 var engine_health: float = 100.0
 var body_health: float = 100.0
+var exploded: bool = false
 
 var _wheels: Array[VehicleWheel3D] = []
 var _punctured: Array[bool] = [false, false, false, false]
@@ -56,6 +57,10 @@ var _paint_mat: ShaderMaterial
 var _smoke: CPUParticles3D
 var _spray: CPUParticles3D
 var _engine_audio: EngineAudio
+var _fire: CPUParticles3D # top_level : les flammes montent même si la voiture est sur le toit
+var _hearth: Vector3 # foyer, repère de la voiture
+var _fuse: float = -1.0 # secondes avant l'explosion, une fois en feu
+var _blame: bool = false # le joueur en est responsable
 
 
 static func engine_torque(engine_rpm: float) -> float:
@@ -119,6 +124,14 @@ func _physics_process(delta: float) -> void:
 	freeze = not World.solid(global_position) # garée dans un quartier déchargé : elle attend
 	if freeze:
 		return
+	if _fire != null:
+		_fire.global_position = to_global(_hearth)
+	if _fuse > 0.0:
+		_fuse -= delta
+		if _fuse <= 0.0:
+			explode()
+	if linear_velocity.length_squared() > 25.0:
+		World.ram(self)
 	var throttle := 0.0
 	var brake_input := 0.0
 	var steer_input := 0.0
@@ -136,7 +149,7 @@ func _physics_process(delta: float) -> void:
 	_drive(delta, throttle, brake_input, steer_input, handbrake)
 	_update_engine_audio(throttle)
 	_detect_impact()
-	_smoke.emitting = engine_health < 45.0
+	_smoke.emitting = engine_health < 45.0 and not exploded
 	var pace := linear_velocity.length()
 	var sliding := pace > 5.0 and _wheels.any(func(w: VehicleWheel3D) -> bool: return w.is_in_contact() and w.get_skidinfo() < 0.35)
 	_spray.emitting = sliding or (grip < 0.85 and pace > 12.0) # gomme brûlée, ou eau soulevée sur chaussée mouillée
@@ -149,13 +162,65 @@ func forward_speed() -> float:
 
 
 ## Balle ou coup reçu : dégâts localisés (moteur à l'avant, pneu si l'impact est sur une roue).
-func apply_damage(amount: float, at: Vector3) -> void:
+func apply_damage(amount: float, at: Vector3, by_player: bool = true) -> void:
 	body_health = maxf(body_health - amount * 0.5, 0.0)
 	if to_local(at).z > 0.8:
 		engine_health = maxf(engine_health - amount * 0.4, 0.0)
 	for i: int in 4:
 		if _wheels[i].global_position.distance_to(at) < WHEEL_RADIUS + 0.1:
 			_puncture(i)
+	if engine_health <= 0.0 or body_health <= 0.0:
+		ignite(by_player)
+
+
+## Prend feu (balles, souffle) ; explose quelques secondes plus tard. Un simple accident ne fait que casser le moteur.
+func ignite(by_player: bool) -> void:
+	if exploded or _fuse > 0.0:
+		return
+	_blame = by_player
+	_fuse = randf_range(3.5, 5.5)
+	_hearth = Vector3(0.0, 0.95, (KINDS[kind]["axles"] as Vector2).x)
+	_burn()
+	if ai != null:
+		ai.flee()
+
+
+func _burn() -> void:
+	_fire = Blast.flames(self, Vector3.ZERO, 26, 1.3, 1.4)
+	_fire.top_level = true
+	_fire.global_position = to_global(_hearth)
+
+
+func explode() -> void:
+	if exploded:
+		return
+	exploded = true
+	engine_health = 0.0
+	body_health = 0.0
+	if driver != null:
+		driver.exit_vehicle()
+	if ai != null:
+		ai.queue_free()
+		ai = null
+	for i: int in 4:
+		_puncture(i)
+	for side: Vector3 in [Vector3(0.0, 0.0, 1.0), Vector3(0.0, -0.9, 0.0), Vector3(-1.0, 0.0, 0.2), Vector3(1.0, 0.0, -0.3)]:
+		_deform(side, 7.0)
+	var char_mat := ProcMesh.material(Color(0.022, 0.02, 0.018), 0.95)
+	for n: Node in find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).material_override = char_mat
+	for n: Node in find_children("*", "Light3D", true, false):
+		n.queue_free()
+	var siren := get_node_or_null(^"Sirene") as AudioStreamPlayer3D
+	if siren != null:
+		siren.stop()
+	if _fire == null:
+		_burn()
+	_hearth = Vector3(0.0, 0.7, 0.0)
+	_fire.emission_sphere_radius = 1.1
+	_fire.lifetime = 2.4
+	get_tree().create_timer(28.0).timeout.connect(_fire.set_emitting.bind(false))
+	World.explode(global_position + Vector3.UP * 0.6, _blame)
 
 
 func _drive(delta: float, throttle: float, brake_input: float, steer_input: float, handbrake: bool) -> void:

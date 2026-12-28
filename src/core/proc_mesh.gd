@@ -113,7 +113,8 @@ static func box_shape(size: Vector3) -> BoxShape3D:
 
 
 ## Ajoute une forme à un corps sans créer de nœud (des milliers de bâtiments par ville).
-static func add_shape(body: CollisionObject3D, shape: Shape3D, xf: Transform3D) -> void:
+static func add_shape(body: CollisionObject3D, shape: Shape3D, xf: Transform3D) -> int:
 	var id := body.create_shape_owner(body)
 	body.shape_owner_add_shape(id, shape)
 	body.shape_owner_set_transform(id, xf)
+	return id

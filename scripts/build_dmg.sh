@@ -3,7 +3,7 @@
 # → Hexagone.app → image disque avec un raccourci vers /Applications (glisser-déposer).
 #
 # Usage : scripts/build_dmg.sh [--skip-tests]
-#   GODOT=/chemin/vers/Godot   exécutable Godot 4.3+ (sinon : godot4, godot, /Applications/Godot.app)
+#   GODOT=/chemin/vers/Godot   exécutable Godot 4.7+ (sinon : godot4, godot, /Applications/Godot.app)
 #   OUT=/dossier               où écrire le .dmg (défaut : racine du projet)
 #
 # Prérequis : modèles d'export Godot de la même version (Éditeur → Gérer les modèles d'export).
@@ -35,12 +35,12 @@ if [[ -z "${GODOT:-}" ]]; then
 	done
 fi
 [[ -n "${GODOT:-}" && -x "$GODOT" ]] || die "Godot introuvable. Indiquez-le : GODOT=/Applications/Godot.app/Contents/MacOS/Godot $0"
-VERSION="$("$GODOT" --version | tail -n 1)" # ex. 4.3.stable.official.77dcf97d8
+VERSION="$("$GODOT" --version | tail -n 1)" # ex. 4.7.2.stable.official.xxxxxxxxx
 [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+) ]] || die "version de Godot illisible : $VERSION"
-if (( BASH_REMATCH[1] < 4 || (BASH_REMATCH[1] == 4 && BASH_REMATCH[2] < 3) )); then
-	die "Godot 4.3 ou plus requis (trouvé : $VERSION)"
+if (( BASH_REMATCH[1] < 4 || (BASH_REMATCH[1] == 4 && BASH_REMATCH[2] < 7) )); then
+	die "Godot 4.7 ou plus requis (trouvé : $VERSION)"
 fi
-TEMPLATE_VERSION="$(sed -E 's/^([0-9]+(\.[0-9]+)+\.[a-z]+[0-9]*)\..*$/\1/' <<<"$VERSION")" # 4.3.stable
+TEMPLATE_VERSION="$(sed -E 's/^([0-9]+(\.[0-9]+)+\.[a-z]+[0-9]*)\..*$/\1/' <<<"$VERSION")" # 4.7.2.stable
 if [[ "$(uname)" == "Darwin" ]]; then
 	TEMPLATES="$HOME/Library/Application Support/Godot/export_templates/$TEMPLATE_VERSION"
 else

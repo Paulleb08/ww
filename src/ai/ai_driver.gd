@@ -12,6 +12,7 @@ enum Mode { CRUISE, CHASE, STOP }
 const CRUISE_SPEED: float = 12.5 # 45 km/h
 const GRIP: float = 3.2 # m/s² d'accélération latérale acceptés en virage
 const CHASE_SPEED: float = 32.0
+const DODGE: float = 3.3 # m de côté pour doubler une épave
 const DECEL: float = 3.5 # m/s² visés pour s'arrêter en douceur
 
 var mode: Mode = Mode.CRUISE
@@ -35,6 +36,8 @@ var _route := PackedVector2Array() # poursuite
 var _route_time: float = 0.0
 var _reverse_time: float = 0.0
 var _stall: float = 0.0
+var _blocked: float = 0.0 # arrêté derrière un obstacle qui ne repartira pas (épave, débris)
+var _dodge: float = 0.0 # secondes de contournement restantes
 var _rng := RandomNumberGenerator.new()
 
 
@@ -85,6 +88,13 @@ func resume_cruise() -> void:
 	var l := city.to_local(_car.global_position)
 	var f := _car.global_basis.z
 	_follow(city.nearest_leg(Vector2(l.x, l.z), Vector2(f.x, f.z)))
+
+
+## Coup de feu ou explosion : il fonce, feux grillés.
+func flee() -> void:
+	if mode == Mode.CRUISE:
+		reckless = true
+		cruise_speed = maxf(cruise_speed, 21.0)
 
 
 func _exit_tree() -> void:
@@ -151,6 +161,13 @@ func _cruise() -> Array:
 		end = _path.get_baked_length()
 	var speed := maxf(_car.forward_speed(), 0.0)
 	var aim := _path.sample_baked(at + 4.0 + speed * 0.55)
+	var delta := get_physics_process_delta_time()
+	_dodge -= delta
+	if _blocked > 2.5:
+		_blocked = 0.0
+		_dodge = 4.5
+	if _dodge > 0.0: # contourne par la gauche
+		aim += (_path.sample_baked(at + 5.0) - _path.sample_baked(at + 3.0)).normalized().orthogonal() * DODGE
 	var desired := cruise_speed
 	for ahead: float in [2.0, 8.0, 16.0, 26.0]: # ralentit avant les virages, selon leur rayon
 		if at + ahead + 4.0 > end:
@@ -217,5 +234,10 @@ func _obstacle_limit(speed: float) -> float:
 	var q := PhysicsRayQueryParameters3D.create(from, from + _car.global_basis.z * reach, mask, [_car.get_rid()])
 	var hit := _car.get_world_3d().direct_space_state.intersect_ray(q)
 	if hit.is_empty():
+		_blocked = 0.0
 		return INF
-	return maxf(from.distance_to(hit["position"] as Vector3) - 3.0, 0.0) * 0.9
+	var gap := maxf(from.distance_to(hit["position"] as Vector3) - 3.0, 0.0) * 0.9
+	var other: Object = hit["collider"]
+	var parked := (other as Vehicle).ai == null and (other as Vehicle).driver == null if other is Vehicle else other is RigidBody3D
+	_blocked = _blocked + get_physics_process_delta_time() if gap < 1.0 and parked else 0.0
+	return maxf(gap, 2.5) if _dodge > 0.0 else gap

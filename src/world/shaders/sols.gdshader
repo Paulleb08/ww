@@ -3,6 +3,8 @@
 shader_type spatial;
 #include "res://src/world/shaders/common_noise.gdshaderinc"
 
+#include "res://src/world/shaders/crater.gdshaderinc"
+
 global uniform float wetness;
 global uniform float night;
 
@@ -73,6 +75,9 @@ void fragment() {
 	float wet = max(wetness, 0.6 * night);
 	float w = wet * mix(0.4, 1.0, up) * (layer == 3.0 ? 0.4 : 1.0);
 	float puddle = n.y > 0.97 && !roof && layer != 3.0 ? wet * smoothstep(0.58, 0.72, noise(wpos.xz * 0.23) * 0.7 + noise(wpos.xz * 0.9) * 0.3 + wet * 0.08 - (nt.b - 0.8) * 0.3) : 0.0;
+	vec2 scar = crater(wpos);
+	col *= 1.0 - 0.94 * scar.x;
+	puddle *= 1.0 - scar.x;
 	ALBEDO = col * (1.0 - 0.42 * w) * (1.0 - 0.3 * puddle);
 	ROUGHNESS = mix(mix(rough, rough * 0.34, w), 0.03, puddle);
 	METALLIC = metal;

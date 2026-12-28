@@ -60,6 +60,28 @@ const AWNINGS: Array[Color] = [Color(0.34, 0.04, 0.04), Color(0.05, 0.16, 0.1), 
 const SOLID: Dictionary = {"arbre": [Vector3(0.45, 4.0, 0.45), 2.0], "abribus": [Vector3(4.0, 2.4, 0.2), 1.2], "armoire": [Vector3(1.16, 1.3, 0.44), 0.65], "boite_lettres": [Vector3(0.46, 1.4, 0.34), 0.7],
 	"morris": [Vector3(1.4, 4.0, 1.4), 2.0], "banc": [Vector3(1.9, 0.8, 0.5), 0.4], "haie": [Vector3(1.6, 1.3, 0.5), 0.65], "muret": [Vector3(1.55, 0.95, 0.22), 0.47], "grillage": [Vector3(1.6, 1.5, 0.06), 0.75],
 	"lampadaire": [Vector3(0.16, 5.0, 0.16), 2.5], "feu": [Vector3(0.16, 3.4, 0.16), 1.7]}
+## Mobilier que les voitures traversent sans le sentir, mais qu'elles emportent.
+const FLIMSY: Dictionary = {"poubelle": [Vector3(0.5, 1.0, 0.5), 0.5], "horodateur": [Vector3(0.35, 1.5, 0.3), 0.75], "potelet": [Vector3(2.9, 1.0, 0.12), 0.5], "scooter": [Vector3(1.7, 1.1, 0.6), 0.55]}
+## Ce qui s'arrache (choc ou explosion) : masse en kg. Le reste (arbres, colonnes) ne bouge pas.
+const LOOSE: Dictionary = {"abribus": 300.0, "armoire": 120.0, "boite_lettres": 60.0, "banc": 70.0, "haie": 40.0, "muret": 400.0, "grillage": 25.0, "lampadaire": 130.0, "feu": 90.0,
+	"poubelle": 15.0, "potelet": 30.0, "horodateur": 60.0, "scooter": 110.0, "voiture": 0.0}
+const PIECE_CELL: float = 10.0
+const MAX_DEBRIS: int = 40
+
+## Élément de mobilier posé : de quoi le retrouver, l'arracher et le contourner.
+class Piece extends RefCounted:
+	var kind: String
+	var id: int
+	var block: Block
+	var xf: Transform3D # monde, au centre de la boîte
+	var size: Vector3
+	var shape: int = -1
+	var rows: Array = [] # [lot, cellule, rang] de chaque instance affichée
+	var car: StringName
+	var paint: Color
+
+	func broken() -> bool:
+		return block.broken.has(id)
 
 ## Carré de décor et avancement de ses deux niveaux de détail.
 class Block extends RefCounted:
@@ -72,6 +94,11 @@ class Block extends RefCounted:
 	var built: Array[Node3D] = [null, null] # terminé par un fil, pas encore ajouté à la scène
 	var lamps := PackedVector3Array()
 	var shops := PackedVector3Array()
+	var body: StaticBody3D
+	var faces := PackedVector3Array() # sol et bas des murs : collisions et recherche de chemin
+	var pieces: Array[Piece] = []
+	var meshes: Dictionary = {} # [lot, cellule] -> MultiMesh
+	var broken: Dictionary = {} # rang des pièces arrachées, pour toute la partie
 
 var profile: Dictionary
 var building_count: int = 0
@@ -88,6 +115,7 @@ static var _water_mats: Dictionary = {}
 static var _lots: Dictionary = {}
 
 var _file: String
+var _pieces: Dictionary = {} # case de PIECE_CELL m (monde) -> Array de Piece
 var _data_start: int
 var _level: float # surface de l'eau
 var _blocks: Array[Block] = []
@@ -163,6 +191,7 @@ func _exit_tree() -> void:
 				b.tasks[level] = -1
 			if b.built[level] != null:
 				b.built[level].free()
+		_forget(b)
 
 
 func bounds() -> Rect2:
@@ -520,12 +549,29 @@ func _attach(b: Block, level: int) -> void:
 	b.nodes[level] = b.built[level]
 	b.built[level] = null
 	add_child(b.nodes[level])
+	if level == 1:
+		for p: Piece in b.pieces:
+			var k := Vector2i((Vector2(p.xf.origin.x, p.xf.origin.z) / PIECE_CELL).floor())
+			if not _pieces.has(k):
+				_pieces[k] = []
+			(_pieces[k] as Array).append(p)
 
 
 func _drop(b: Block, level: int) -> void:
 	if b.nodes[level] != null:
+		if level == 1:
+			for p: Piece in b.pieces:
+				_pieces.erase(Vector2i((Vector2(p.xf.origin.x, p.xf.origin.z) / PIECE_CELL).floor()))
+			_forget(b)
 		b.nodes[level].queue_free()
 		b.nodes[level] = null
+
+
+## Pièces et carré se tiennent l'un l'autre : sans cela, rien ne serait jamais libéré.
+func _forget(b: Block) -> void:
+	b.pieces = []
+	b.meshes = {}
+	b.faces = PackedVector3Array()
 
 
 func _build(b: Block, level: int) -> void:
@@ -666,6 +712,7 @@ func _soup(root: Node3D, s: _Soup, mat: Material, shadow: int) -> void:
 class _Out extends RefCounted:
 	var shops := PackedVector3Array()
 	var lots: Dictionary = {}
+	var rows: Array = [] # instances de la pièce en cours
 	var rng := RandomNumberGenerator.new()
 
 	func put(key: String, xf: Transform3D, custom: Color = Color(0.0, 0.0, 0.0, -1.0)) -> void:
@@ -683,11 +730,15 @@ class _Out extends RefCounted:
 		cells[k].append(Vector4(b.x.z, b.y.z, b.z.z, o.z))
 		if custom.a >= 0.0:
 			cells[k].append(Vector4(custom.r, custom.g, custom.b, custom.a))
+		rows.append([key, k, cells[k].size() / (4 if custom.a >= 0.0 else 3) - 1])
 
 
 func _build_close(root: Node3D, data: Dictionary, b: Block) -> void:
 	var body := StaticBody3D.new()
 	root.add_child(body)
+	b.body = body
+	b.pieces = []
+	b.meshes = {}
 	var faces := PackedVector3Array()
 	var ground: Dictionary = data["ground"]
 	for kind: String in ground:
@@ -707,6 +758,7 @@ func _build_close(root: Node3D, data: Dictionary, b: Block) -> void:
 			faces.append_array([q, q + up, p + up, q, p + up, p])
 		if int(w[o + 7]) & 1 == 0:
 			_details(out, w, o)
+	b.faces = faces
 	if not faces.is_empty():
 		var shape := ConcavePolygonShape3D.new()
 		shape.backface_collision = true
@@ -738,6 +790,10 @@ func _build_close(root: Node3D, data: Dictionary, b: Block) -> void:
 			mmi.visibility_range_begin = lot["near"]
 			mmi.visibility_range_end = lot["far"]
 			root.add_child(mmi)
+			b.meshes[[key, c]] = mm
+	for p: Piece in b.pieces:
+		if p.broken():
+			_hide(p)
 
 
 func _furniture(out: _Out, body: StaticBody3D, kind: String, list: PackedFloat32Array, b: Block) -> void:
@@ -746,9 +802,10 @@ func _furniture(out: _Out, body: StaticBody3D, kind: String, list: PackedFloat32
 		var turn := Basis(Vector3.UP, list[i + 3])
 		var scale := list[i + 4]
 		var xf := Transform3D(turn, p)
+		out.rows = []
 		match kind:
 			"voiture":
-				_parked_car(out, body, xf)
+				_parked_car(out, body, xf, b)
 				continue
 			"arbre":
 				var id: String = "arbre_a" if out.rng.randf() < 0.5 else "arbre_b"
@@ -761,7 +818,8 @@ func _furniture(out: _Out, body: StaticBody3D, kind: String, list: PackedFloat32
 					out.put("feu_%d_%d" % [int(scale), color], xf)
 			"lampadaire":
 				out.put("lampadaire", xf)
-				b.lamps.append(to_global_fast(p + turn.z + Vector3.UP * 5.2))
+				if not b.broken.has(b.pieces.size()):
+					b.lamps.append(to_global_fast(p + turn.z + Vector3.UP * 5.2))
 			"haie", "muret", "grillage":
 				out.put(kind, xf)
 			"but":
@@ -780,15 +838,104 @@ func _furniture(out: _Out, body: StaticBody3D, kind: String, list: PackedFloat32
 			_:
 				out.put(kind, xf)
 		if SOLID.has(kind):
-			var s: Array = SOLID[kind]
-			ProcMesh.add_shape(body, ProcMesh.box_shape(s[0]), xf.orthonormalized() * Transform3D(Basis(), Vector3(0.0, float(s[1]), 0.0)))
+			_piece(b, out, kind, SOLID[kind], xf, body)
+		elif FLIMSY.has(kind):
+			_piece(b, out, kind, FLIMSY[kind], xf, null)
+
+
+## Enregistre une pièce de mobilier et, si `body` est donné, sa boîte de collision (sauf si elle a déjà été arrachée).
+func _piece(b: Block, out: _Out, kind: String, box: Array, xf: Transform3D, body: StaticBody3D) -> Piece:
+	var p := Piece.new()
+	p.kind = kind
+	p.block = b
+	p.id = b.pieces.size()
+	p.size = box[0]
+	var at := xf.orthonormalized().translated_local(Vector3(0.0, float(box[1]), 0.0))
+	p.xf = Transform3D(at.basis, to_global_fast(at.origin))
+	p.rows = out.rows
+	b.pieces.append(p)
+	if body != null and not p.broken():
+		p.shape = ProcMesh.add_shape(body, ProcMesh.box_shape(p.size), at)
+	return p
+
+
+# --- Destruction ---------------------------------------------------------------------------------
+
+## Pièces encore debout à moins de `radius` d'un point du monde.
+func pieces_near(at: Vector3, radius: float) -> Array[Piece]:
+	var found: Array[Piece] = []
+	var p := Vector2(at.x, at.z)
+	var lo := Vector2i(((p - Vector2.ONE * radius) / PIECE_CELL).floor())
+	var hi := Vector2i(((p + Vector2.ONE * radius) / PIECE_CELL).floor())
+	for x: int in range(lo.x, hi.x + 1):
+		for y: int in range(lo.y, hi.y + 1):
+			for piece: Piece in _pieces.get(Vector2i(x, y), []):
+				if not piece.broken() and piece.xf.origin.distance_squared_to(at) < radius * radius:
+					found.append(piece)
+	return found
+
+
+## Sols, murs et mobilier des carrés chargés qui touchent `area` (monde), pour Nav.
+func blocks_in(area: Rect2) -> Array[Block]:
+	area.position -= Vector2(position.x, position.z)
+	return _blocks.filter(func(b: Block) -> bool: return b.nodes[1] != null and b.rect.intersects(area))
+
+
+func _hide(p: Piece) -> void:
+	for r: Array in p.rows:
+		(p.block.meshes[[r[0], r[1]]] as MultiMesh).set_instance_transform(r[2], Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+
+
+## Arrache une pièce, qui part à la vitesse `push`. Une voiture garée devient une vraie voiture.
+func smash(p: Piece, push: Vector3) -> RigidBody3D:
+	p.block.broken[p.id] = true
+	if p.shape >= 0:
+		p.block.body.shape_owner_set_disabled(p.shape, true)
+	var rb: RigidBody3D
+	if p.kind == "voiture":
+		var car := Vehicle.new()
+		car.kind = p.car
+		car.paint = p.paint
+		car.add_to_group(&"woken")
+		get_parent().get_parent().add_child(car)
+		car.global_transform = p.xf.translated_local(Vector3(0.0, -p.size.y * 0.5 - 0.2, 0.0))
+		rb = car
+	else:
+		rb = RigidBody3D.new()
+		rb.collision_layer = 8
+		rb.collision_mask = 1 | 2 | 8
+		rb.mass = LOOSE[p.kind]
+		rb.add_to_group(&"debris")
+		var inv := p.xf.affine_inverse() * global_transform
+		for r: Array in p.rows:
+			if String(r[0]).begins_with("feu_"):
+				continue # lanternes éteintes
+			var lot: Dictionary = _lots[r[0]]
+			var mi := ProcMesh.part(rb, lot["mesh"], Vector3.ZERO, lot["mat"])
+			mi.transform = inv * (p.block.meshes[[r[0], r[1]]] as MultiMesh).get_instance_transform(r[2])
+		ProcMesh.add_shape(rb, ProcMesh.box_shape(p.size.max(Vector3.ONE * 0.12)), Transform3D.IDENTITY)
+		get_parent().add_child(rb)
+		rb.global_transform = p.xf
+		var axis := Vector3.UP.cross(push)
+		rb.angular_velocity = axis.limit_length(5.0) + Vector3.UP * randf_range(-2.0, 2.0)
+		var old := get_tree().get_nodes_in_group(&"debris")
+		if old.size() > MAX_DEBRIS:
+			old[0].queue_free()
+		if p.kind == "lampadaire":
+			for i: int in p.block.lamps.size():
+				if p.block.lamps[i].distance_to(p.xf.origin) < 3.5:
+					p.block.lamps.remove_at(i)
+					break
+	rb.linear_velocity = push
+	_hide(p)
+	return rb
 
 
 func to_global_fast(p: Vector3) -> Vector3:
 	return p + Vector3(profile["origin"].x, 0.0, profile["origin"].y) # utilisable hors du fil principal
 
 
-func _parked_car(out: _Out, body: StaticBody3D, xf: Transform3D) -> void:
+func _parked_car(out: _Out, body: StaticBody3D, xf: Transform3D, b: Block) -> void:
 	var kind: StringName = Traffic.KIND_MIX[out.rng.randi() % Traffic.KIND_MIX.size()]
 	var spec: Dictionary = Vehicle.KINDS[kind]
 	var paint: Color = Traffic.PAINTS[out.rng.randi() % Traffic.PAINTS.size()]
@@ -800,7 +947,9 @@ func _parked_car(out: _Out, body: StaticBody3D, xf: Transform3D) -> void:
 		var side := 1.0 if w % 2 == 0 else -1.0
 		out.put("%s_roue" % kind, xf * Transform3D(Basis(Vector3.UP, 0.0 if side > 0.0 else PI), Vector3(float(spec["track"]) * side, float(spec["r"]), axles.x if w < 2 else axles.y)))
 	var box: Vector3 = spec["size"]
-	ProcMesh.add_shape(body, ProcMesh.box_shape(box), xf.translated_local(Vector3(0.0, 0.25 + box.y * 0.5, 0.0)))
+	var p := _piece(b, out, "voiture", [box, 0.25 + box.y * 0.5], xf, body)
+	p.car = kind
+	p.paint = Color(paint, 1.0)
 
 
 ## Façades en vrais modèles : fenêtres posées dans les trous de murs.gdshader (mêmes travées), portes, devantures, corniches, balcons.
