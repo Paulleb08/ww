@@ -1,5 +1,5 @@
 extends Node3D
-## Point d'entrée : monde ouvert, Loïc sur l'Île de Nantes, trois voitures garées, circulation,
+## Point d'entrée : monde ouvert, trois héros chez eux avec leur voiture, circulation,
 ## passants, police, autoradio, missions, HUD (radar, téléphone) et menus titre/pause.
 ## Debug clavier : F6 pluie, F7 +1 h, F8 ville suivante.
 
@@ -37,18 +37,23 @@ func _ready() -> void:
 	traffic.police = police
 	add_child(traffic)
 	add_child(police)
+	var nav := Nav.new()
+	nav.world = world
+	nav.player = player
+	add_child(nav)
 	player.died.connect(_on_player_down.bind("HOSPITALISÉ"))
 	police.busted.connect(_on_player_down.bind("INTERPELLÉ"))
-	var spawn := world.cities[0].spawn_point()
+	var spawn := _home(player.hero)
 	player.global_position = spawn
+	world.load_now(spawn, true)
 	_safe_position = spawn
 	rig.set_target(player)
-	var paints: Array[Color] = [Color(0.42, 0.44, 0.47), Color(0.3, 0.06, 0.08), Color(0.08, 0.1, 0.18)]
-	for i: int in paints.size():
+	for i: int in Heroes.LIST.size():
 		var car := Vehicle.new()
-		car.paint = paints[i]
+		car.paint = Heroes.LIST[i]["car"]["paint"]
+		car.kind = Heroes.LIST[i]["car"]["kind"]
 		add_child(car)
-		car.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), spawn + Vector3(10.0 + i * 7.0, 0.6, 3.0)) # voie de droite, vers l'est
+		car.global_transform = _pose(i).translated_local(Vector3(-1.8, 0.6, 9.0)) # voie de droite, un peu plus loin
 	missions = Missions.new()
 	missions.world = world
 	missions.player = player
@@ -63,6 +68,8 @@ func _ready() -> void:
 	missions.hud = hud
 	add_child(missions)
 	add_child(hud)
+	for i: int in Heroes.LIST.size():
+		hud.switcher.place(i, _home(i))
 	menu = GameMenu.new()
 	menu.missions = missions
 	add_child(menu)
@@ -85,7 +92,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		teleport(world.cities[_city_index].spawn_point())
 
 
+func _pose(h: int) -> Transform3D:
+	var home: Array = Heroes.LIST[h]["home"]
+	return world.cities[home[0]].street_pose(home[1])
+
+
+func _home(h: int) -> Vector3:
+	return _pose(h).origin
+
+
 func teleport(pos: Vector3) -> void:
+	world.load_now(pos, true)
 	var v := player.vehicle
 	if v != null:
 		v.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), pos + Vector3.UP * 0.6)
@@ -97,15 +114,17 @@ func teleport(pos: Vector3) -> void:
 	_safe_position = pos
 
 
-## Partie chargée : Loïc reprend dans la ville de sa prochaine mission.
+## Partie chargée : chacun reprend dans la ville de sa prochaine mission.
 func _continue_game() -> void:
 	missions.load_game()
-	teleport(world.cities[missions.resume_city()].spawn_point())
+	teleport(missions.resume_point(player.hero))
+	for i: int in Heroes.LIST.size():
+		hud.switcher.place(i, missions.resume_point(i))
 
 
 ## Tombé dans un fleuve ou la mer : retour au dernier point sûr.
 ## Mort ou arrestation : mission échouée, avis levé, 10 % de l'argent perdu (frais d'hôpital ou
-## caution), Loïc repart à pied du point d'apparition de la ville.
+## caution), le héros repart à pied du point d'apparition de la ville.
 func _on_player_down(message: String) -> void:
 	var failed := not missions.active.is_empty()
 	missions.fail("")
@@ -114,12 +133,16 @@ func _on_player_down(message: String) -> void:
 	missions.money -= fee
 	hud.banner(message, 4.0, ("Mission échouée   " if failed else "") + ("-%d €" % fee if fee > 0 else ""))
 	var i := world.city_index_at(player.global_position)
-	player.revive(world.cities[maxi(i, 0)].spawn_point())
+	var bed := world.cities[maxi(i, 0)].spawn_point()
+	world.load_now(bed, true)
+	player.revive(bed)
 	_safe_position = player.global_position
 
 
 func _physics_process(_delta: float) -> void:
 	var body: Node3D = player.vehicle if player.vehicle != null else player
+	if not World.solid(body.global_position): # plus vite que le chargement
+		world.load_now(body.global_position)
 	var y := body.global_position.y
 	if y > -0.5 and (player.vehicle != null or player.is_on_floor()):
 		_safe_position = body.global_position

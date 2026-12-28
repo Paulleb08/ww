@@ -9,9 +9,9 @@ extends Node
 
 signal busted
 
-enum Crime { SHOTS, ASSAULT, CARJACK, MURDER, COP_ASSAULT, COP_MURDER }
+enum Crime { SHOTS, ASSAULT, CARJACK, MURDER, COP_ASSAULT, COP_MURDER, EXPLOSION }
 
-const HEAT: Array[float] = [1.0, 2.0, 1.0, 6.0, 6.0, 20.0] # par Crime
+const HEAT: Array[float] = [1.0, 2.0, 1.0, 6.0, 6.0, 20.0, 14.0] # par Crime
 const THRESHOLDS: Array[float] = [1.0, 6.0, 20.0, 45.0, 80.0]
 const SIGHT_RANGE: float = 90.0
 const DEPLOY_RANGE: float = 24.0
@@ -173,7 +173,7 @@ func _spawn_unit() -> void:
 	if spot.is_empty():
 		return
 	var t: Dictionary = TIERS[level - 1]
-	var car := traffic.spawn_car(city, spot["node"], spot["heading"], t["paint"], AIDriver.Mode.CHASE)
+	var car := traffic.spawn_car(city, spot["leg"], spot["s"], t["paint"], AIDriver.Mode.CHASE)
 	car.ai.target = player
 	_units.append({"car": car, "tier": level - 1, "deployed": false, "retired": false, "lights": _dress(car, t)})
 
@@ -182,8 +182,7 @@ func _spawn_unit() -> void:
 func _dress(car: Vehicle, t: Dictionary) -> Array[OmniLight3D]:
 	var stripe: Color = t["stripe"]
 	if stripe.a > 0.0:
-		for side: float in [-1.0, 1.0]:
-			ProcMesh.part(car, ProcMesh.box(Vector3(0.02, 0.16, 4.0)), Vector3(0.91 * side, 0.7, 0.0), ProcMesh.material(stripe, 0.4))
+		car.set_stripe(stripe)
 	var label: String = t["label"]
 	if label != "":
 		for side: float in [-1.0, 1.0]:
@@ -199,7 +198,7 @@ func _dress(car: Vehicle, t: Dictionary) -> Array[OmniLight3D]:
 	for i: int in 2:
 		var color := Color(1.0, 0.1, 0.1) if i == 0 else Color(0.1, 0.3, 1.0)
 		var side := -0.3 if i == 0 else 0.3
-		ProcMesh.part(car, ProcMesh.box(Vector3(0.5, 0.1, 0.22)), Vector3(side, 1.48, -0.2), ProcMesh.material(color, 0.3, 0.0, 2.5))
+		ProcMesh.part(car, ProcMesh.box(Vector3(0.5, 0.1, 0.22)), Vector3(side, 1.55, -0.2), ProcMesh.material(color, 0.3, 0.0, 2.5))
 		var lamp := OmniLight3D.new()
 		lamp.light_color = color
 		lamp.light_energy = 4.0
@@ -222,9 +221,16 @@ func _update_units(delta: float) -> void:
 	var phase := int(_blink * 5.0) % 2
 	for i: int in range(_units.size() - 1, -1, -1):
 		var u := _units[i]
-		var car := u["car"] as Vehicle
-		if not is_instance_valid(car):
+		if not is_instance_valid(u["car"]):
 			_units.remove_at(i)
+			continue
+		var car := u["car"] as Vehicle
+		if car.exploded:
+			for l: OmniLight3D in u["lights"]:
+				l.visible = false
+			_retire(u)
+			_units.remove_at(i)
+			car.add_to_group(&"woken") # épave : effacée par Traffic quand on s'éloigne
 			continue
 		var dist := car.global_position.distance_to(player.global_position)
 		if dist > DESPAWN_RANGE or (u["retired"] and dist > 150.0 and car.driver == null):

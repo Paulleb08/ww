@@ -1,6 +1,6 @@
 class_name Player
 extends CharacterBody3D
-## Loïc Kerjean à pied : marche/course analogique, sprint, franchissement, couverture, visée à l'épaule,
+## Le héros courant (Heroes.LIST) à pied : marche/course analogique, sprint, franchissement, couverture, visée à l'épaule,
 ## tir hitscan, rechargement, sélection d'arme, entrée/sortie de véhicule. Avant = -Z.
 
 const WALK_SPEED: float = 1.8
@@ -19,8 +19,11 @@ const WEAPONS: Array[Dictionary] = [
 	{"name": "Pistolet", "damage": 25.0, "rate": 0.22, "mag": 15, "reserve": 60, "reload": 1.3, "range": 90.0, "spread": 0.012, "pellets": 1, "impulse": 12.0, "auto": false, "rumble": 0.35},
 	{"name": "Pistolet-mitrailleur", "damage": 14.0, "rate": 0.08, "mag": 30, "reserve": 120, "reload": 1.8, "range": 70.0, "spread": 0.03, "pellets": 1, "impulse": 8.0, "auto": true, "rumble": 0.25},
 	{"name": "Fusil à pompe", "damage": 12.0, "rate": 0.9, "mag": 6, "reserve": 24, "reload": 2.4, "range": 25.0, "spread": 0.08, "pellets": 8, "impulse": 6.0, "auto": false, "rumble": 0.8},
+	{"name": "Grenade", "damage": 0.0, "rate": 0.8, "mag": 1, "reserve": 5, "reload": 0.7, "range": 0.0, "spread": 0.0, "pellets": 0, "impulse": 0.0, "auto": false, "rumble": 0.1, "throw": 15.0},
 ]
 
+var hero: int = 0
+var frozen: bool = false # changement de personnage en cours : ni commandes ni dégâts
 var rig: CameraRig
 var radio: Radio
 var vehicle: Vehicle
@@ -39,24 +42,19 @@ var _fire_cooldown: float = 0.0
 var _reload_timer: float = 0.0
 var _flash_timer: float = 0.0
 var _vaulting: bool = false
-var _walk_phase: float = 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _shape: CollisionShape3D
-var _visual: Node3D
-var _torso: Node3D
-var _arms: Array[Node3D] = []
-var _legs: Array[Node3D] = []
+var _human: HumanBody
 var _flash: OmniLight3D
 var _hit_cooldown: float = 0.0
+var _kits: Dictionary = {} # héros -> armes et gilet au moment où on l'a quitté
 
 
 func _ready() -> void:
 	add_to_group(&"player")
+	add_to_group(&"needs_ground")
 	collision_mask = 1 | 2 | 4 # décor, véhicules, passants
-	floor_max_angle = deg_to_rad(60.0) # monte les bordures de trottoir (15 cm) sans saut
-	for w: Dictionary in WEAPONS:
-		mag.append(w["mag"])
-		reserve.append(w["reserve"])
+	floor_max_angle = deg_to_rad(68.0) # monte les bordures de trottoir (15 cm) sans saut
 	_shape = CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.32
@@ -64,14 +62,14 @@ func _ready() -> void:
 	_shape.shape = capsule
 	_shape.position.y = 0.9
 	add_child(_shape)
-	_build_body()
+	become(hero)
 
 
 func _physics_process(delta: float) -> void:
 	_fire_cooldown -= delta
 	_flash_timer -= delta
 	_flash.visible = _flash_timer > 0.0
-	if dead:
+	if dead or frozen:
 		return
 	if vehicle != null:
 		_drive_controls()
@@ -225,6 +223,10 @@ func _try_fire() -> void:
 			_start_reload()
 			return
 		mag[weapon_index] -= 1
+		if w.has("throw"):
+			_fire_cooldown = w["rate"]
+			_throw(w["throw"])
+			return
 		_flash_timer = 0.05
 		Sfx.play(get_parent(), &"shot", global_position + Vector3.UP * 1.4, 0.0, 1.25 if weapon_index == 2 else (0.8 if weapon_index == 3 else 1.0))
 		get_tree().call_group(&"pedestrians", &"hear_shot", global_position)
@@ -245,9 +247,31 @@ func _try_fire() -> void:
 	GameInput.rumble(kick * 0.5, kick, 0.08)
 
 
+## Grenade : lancée vers le réticule, rebondit, explose après 2,6 s.
+func _throw(speed: float) -> void:
+	var ball := RigidBody3D.new()
+	ball.collision_layer = 8
+	ball.collision_mask = 1 | 2 | 8
+	ball.mass = 0.4
+	ball.angular_damp = 2.0
+	ball.continuous_cd = true
+	ProcMesh.add_shape(ball, ProcMesh.box_shape(Vector3(0.09, 0.12, 0.09)), Transform3D.IDENTITY)
+	ProcMesh.part(ball, ProcMesh.box(Vector3(0.075, 0.12, 0.075)), Vector3.ZERO, ProcMesh.material(Color(0.05, 0.065, 0.035), 0.6))
+	ProcMesh.part(ball, ProcMesh.box(Vector3(0.03, 0.05, 0.03)), Vector3.UP * 0.08, ProcMesh.material(Color(0.3, 0.3, 0.28), 0.4))
+	get_parent().add_child(ball)
+	ball.global_position = global_position + Vector3.UP * 1.55 - global_basis.z * 0.5
+	ball.linear_velocity = velocity + (-rig.camera.global_basis.z + Vector3.UP * 0.28).normalized() * speed
+	ball.angular_velocity = Vector3(randf_range(-9.0, 9.0), randf_range(-9.0, 9.0), randf_range(-9.0, 9.0))
+	get_tree().create_timer(2.6, false, true).timeout.connect(func() -> void:
+		World.explode(ball.global_position, true)
+		ball.queue_free())
+
+
 func _apply_hit(hit: Dictionary, dir: Vector3, damage: float, impulse: float) -> void:
 	var collider: Object = hit["collider"]
 	var pos: Vector3 = hit["position"]
+	if collider is StaticBody3D:
+		collider = World.wake(pos, collider)
 	if collider.has_method(&"apply_damage"):
 		collider.call(&"apply_damage", damage, pos)
 	if collider is RigidBody3D:
@@ -265,7 +289,7 @@ func _report(crime: Police.Crime) -> void:
 
 ## Balle ou choc : le gilet pare-balles encaisse d'abord.
 func apply_damage(amount: float, _at: Vector3 = Vector3.ZERO) -> void:
-	if dead:
+	if dead or frozen:
 		return
 	var absorbed := minf(armor, amount * 0.7)
 	armor -= absorbed
@@ -316,9 +340,11 @@ func _try_enter_vehicle() -> bool:
 	for node: Node in get_tree().get_nodes_in_group(&"vehicles"):
 		var v := node as Vehicle
 		var d := global_position.distance_to(v.global_position)
-		if d < best_dist and v.driver == null:
+		if d < best_dist and v.driver == null and not v.exploded:
 			best = v
 			best_dist = d
+	if best == null:
+		best = World.wake(global_position, null, ENTER_RANGE) as Vehicle # voiture garée le long du trottoir
 	if best == null:
 		return false
 	if best.ai != null: # conducteur PNJ : car-jacking
@@ -366,58 +392,45 @@ func _drive_controls() -> void:
 
 # --- Corps articulé procédural -------------------------------------------------------------------
 
+## Le joueur devient le héros `i` : on range les armes de l'un et on reprend celles de l'autre.
+func become(i: int) -> void:
+	if _human != null:
+		_kits[hero] = [mag, reserve, weapon_index, armor]
+		remove_child(_human)
+		_human.queue_free()
+	hero = i
+	health = 100.0
+	velocity = Vector3.ZERO
+	in_cover = false
+	_reload_timer = 0.0
+	if _kits.has(i):
+		mag = _kits[i][0]
+		reserve = _kits[i][1]
+		weapon_index = _kits[i][2]
+		armor = _kits[i][3]
+	else:
+		mag = PackedInt32Array()
+		reserve = PackedInt32Array()
+		for w: Dictionary in WEAPONS:
+			mag.append(w["mag"])
+			reserve.append(w["reserve"])
+		weapon_index = Heroes.LIST[i]["weapon"]
+		armor = 0.0
+	_build_body()
+
+
 func _build_body() -> void:
-	var jacket := ProcMesh.material(Color(0.13, 0.12, 0.11), 0.7) # blouson de cuir
-	var jeans := ProcMesh.material(Color(0.16, 0.2, 0.28), 0.9)
-	var skin := ProcMesh.material(Color(0.82, 0.66, 0.55), 0.8)
-	_visual = Node3D.new()
-	add_child(_visual)
-	_torso = Node3D.new()
-	_torso.position.y = 0.95
-	_visual.add_child(_torso)
-	ProcMesh.part(_torso, ProcMesh.torso(0.62, Vector2(0.23, 0.13), Vector2(0.18, 0.11)), Vector3(0.0, 0.33, 0.0), jacket)
-	var head := SphereMesh.new()
-	head.radius = 0.13
-	head.height = 0.28
-	ProcMesh.part(_torso, head, Vector3(0.0, 0.78, 0.0), skin)
-	ProcMesh.part(_torso, ProcMesh.cylinder(0.05, 0.055, 0.1), Vector3(0.0, 0.66, 0.0), skin) # cou
-	var hair := SphereMesh.new() # cheveux courts, bruns
-	hair.radius = 0.138
-	hair.height = 0.2
-	ProcMesh.part(_torso, hair, Vector3(0.0, 0.83, 0.015), ProcMesh.material(Color(0.12, 0.08, 0.05), 0.9))
-	for side: float in [-1.0, 1.0]: # _arms[1] / _legs[1] = côté droit (+X)
-		var shoulder := Node3D.new()
-		shoulder.position = Vector3(0.3 * side, 0.6, 0.0)
-		_torso.add_child(shoulder)
-		ProcMesh.part(shoulder, ProcMesh.capsule(0.065, 0.62), Vector3(0.0, -0.3, 0.0), jacket)
-		ProcMesh.part(shoulder, ProcMesh.sphere(0.05), Vector3(0.0, -0.63, 0.0), skin) # main
-		_arms.append(shoulder)
-		var hip := Node3D.new()
-		hip.position = Vector3(0.12 * side, 0.95, 0.0)
-		_visual.add_child(hip)
-		ProcMesh.part(hip, ProcMesh.capsule(0.09, 0.92), Vector3(0.0, -0.46, 0.0), jeans)
-		ProcMesh.part(hip, ProcMesh.box(Vector3(0.13, 0.09, 0.28)), Vector3(0.0, -0.9, -0.05), ProcMesh.material(Color(0.25, 0.16, 0.1), 0.6)) # boots
-		_legs.append(hip)
+	_human = HumanBody.create(Heroes.LIST[hero]["look"])
+	add_child(_human)
+	_human.add_gun()
 	_flash = OmniLight3D.new()
 	_flash.light_color = Color(1.0, 0.75, 0.4)
 	_flash.omni_range = 4.0
 	_flash.light_energy = 3.0
-	_flash.position = Vector3(0.0, -0.7, 0.0)
-	_arms[1].add_child(_flash)
+	_flash.position = Vector3(0.0, 0.0, 0.0)
+	_human.hand.add_child(_flash)
 
 
 func _animate(delta: float) -> void:
-	var speed := Vector2(velocity.x, velocity.z).length()
-	var swing := clampf(speed / SPRINT_SPEED, 0.0, 1.0) * 0.9
-	_walk_phase += delta * (3.0 + speed * 1.6)
-	for i: int in 2:
-		var s := sin(_walk_phase + PI * i) * swing
-		_legs[i].rotation.x = s
-		_arms[i].rotation.x = -s * 0.8
-	_torso.rotation.x = -0.15 * swing
-	if aiming: # bras tendus vers le réticule (PI/2 = horizontal)
-		_arms[1].rotation.x = PI / 2.0 + rig.pitch
-		_arms[0].rotation.x = PI / 2.0 * 0.8 + rig.pitch
-	# shortcut: accroupi = écrasement vertical du corps ; vraie pose quand le squelette (Jalon 3, ragdoll) arrivera.
-	var crouch := in_cover and not aiming
-	_visual.scale.y = lerpf(_visual.scale.y, 0.68 if crouch else 1.0, 10.0 * delta)
+	_human.hand.get_child(0).visible = aiming # arme rangée hors visée
+	_human.pose(delta, Vector2(velocity.x, velocity.z).length(), rig.pitch if aiming else NAN, in_cover and not aiming)

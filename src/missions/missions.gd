@@ -1,6 +1,6 @@
 class_name Missions
 extends Node3D
-## Déroulement des missions : marqueur de la prochaine mission de l'histoire, étapes, chrono,
+## Déroulement des missions : marqueur de la prochaine mission du héros courant, étapes, chrono,
 ## échec (mort, arrestation, voiture détruite, cible enfuie, temps écoulé), récompense, SMS,
 ## boulots annexes lancés depuis le téléphone, sauvegarde automatique (user://).
 
@@ -19,8 +19,14 @@ var traffic: Traffic
 var hud: Hud
 var save_path: String = "user://hexagone_save.json"
 
-var story_index: int = 0
-var money: int = 0
+var story: Array[Dictionary] = MissionData.story()
+var done := PackedStringArray() # titres des missions de l'histoire réussies
+var wallets := PackedInt32Array([0, 0, 0]) # un portefeuille par héros
+var money: int: # celui du héros courant
+	get:
+		return wallets[player.hero]
+	set(v):
+		wallets[player.hero] = v
 var jobs_done: int = 0
 var sms: PackedStringArray = PackedStringArray()
 
@@ -54,15 +60,26 @@ func _ready() -> void:
 # --- API ---------------------------------------------------------------------------------------
 
 func story_done() -> bool:
-	return story_index >= MissionData.story().size()
+	return done.size() >= story.size()
 
 
-## Position monde du départ de la prochaine mission de l'histoire (INF si l'histoire est finie).
-func next_start() -> Vector3:
-	if story_done():
-		return Vector3.INF
-	var m: Dictionary = MissionData.story()[story_index]
-	return resolve(m["city"], m["start"])
+## Première mission à faire de l'acte en cours pour le héros `h` ({} s'il n'a plus rien dans cet acte).
+func next_mission(h: int) -> Dictionary:
+	var act := -1
+	for m: Dictionary in story:
+		if done.has(m["title"]):
+			continue
+		if act < 0:
+			act = m["act"] # les actes se suivent dans la liste
+		if int(m["act"]) == act and int(m["hero"]) in [h, MissionData.TRIO]:
+			return m
+	return {}
+
+
+## Position monde du départ de la prochaine mission du héros `h` (INF s'il n'en a pas).
+func next_start(h: int) -> Vector3:
+	var m := next_mission(h)
+	return Vector3.INF if m.is_empty() else resolve(m["city"], m["start"])
 
 
 func resolve(city_index: int, local: Vector2) -> Vector3:
@@ -70,7 +87,7 @@ func resolve(city_index: int, local: Vector2) -> Vector3:
 
 
 func start_story() -> void:
-	var m: Dictionary = MissionData.story()[story_index]
+	var m := next_mission(player.hero)
 	_start(m, world.cities[m["city"]])
 
 
@@ -96,7 +113,7 @@ func save_game() -> bool:
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify({"story": story_index, "money": money, "jobs": jobs_done, "sms": Array(sms)}))
+	f.store_string(JSON.stringify({"v": 2, "done": Array(done), "wallets": Array(wallets), "hero": player.hero, "jobs": jobs_done, "sms": Array(sms)}))
 	return true
 
 
@@ -112,29 +129,41 @@ func load_game() -> bool:
 	if not data is Dictionary:
 		return false # sauvegarde corrompue : on garde une partie neuve
 	var d := data as Dictionary
-	story_index = clampi(int(d.get("story", 0)), 0, MissionData.story().size())
-	money = maxi(int(d.get("money", 0)), 0)
 	jobs_done = maxi(int(d.get("jobs", 0)), 0)
+	if not d.has("v"): # partie d'avant les trois héros : l'argent de Loïc est gardé, l'histoire recommence
+		wallets = PackedInt32Array([0, 0, maxi(int(d.get("money", 0)), 0)])
+		return true
+	done.clear()
+	for m: Dictionary in story:
+		if m["title"] in (d.get("done", []) as Array):
+			done.append(m["title"])
+	var saved := d.get("wallets", []) as Array
+	for i: int in mini(saved.size(), 3):
+		wallets[i] = maxi(int(saved[i]), 0)
 	sms = PackedStringArray(d.get("sms", []) as Array)
+	var h := clampi(int(d.get("hero", 0)), 0, 2)
+	if h != player.hero:
+		player.become(h)
 	return true
 
 
-## Ville où reprendre la partie : celle de la prochaine mission (Paris une fois l'histoire finie).
-func resume_city() -> int:
-	return 1 if story_done() else int(MissionData.story()[story_index]["city"])
+## Où retrouver le héros `h` en chargeant une partie : la ville de sa prochaine mission, sinon chez lui.
+func resume_point(h: int) -> Vector3:
+	var m := next_mission(h)
+	return resolve(Heroes.LIST[h]["home"][0], Heroes.LIST[h]["home"][1]) if m.is_empty() else world.cities[m["city"]].spawn_point()
 
 
 # --- Boucle ------------------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
 	_cooldown -= delta
-	var start := next_start()
-	_start_marker.visible = active.is_empty() and start != Vector3.INF and _cooldown <= 0.0
+	var start := next_start(player.hero)
+	_start_marker.visible = active.is_empty() and not player.frozen and start != Vector3.INF and _cooldown <= 0.0
 	if _start_marker.visible:
 		_start_marker.global_position = start
 		if _flat_distance(player.global_position, start) < START_RADIUS and not player.dead:
 			start_story()
-	if active.is_empty() or player.dead:
+	if active.is_empty() or player.dead or player.frozen: # changement de héros : tout attend
 		_goal_marker.visible = false
 		return
 	if time_left >= 0.0:
@@ -206,6 +235,8 @@ func _update_step(delta: float) -> void:
 				_next_step()
 			elif car.global_position.distance_to(p) > _escape:
 				fail("La cible s'est échappée.")
+		"switch":
+			_next_step() # `frozen` a retenu l'étape jusqu'à la fin du changement
 		"lose":
 			if police.level == 0:
 				_next_step()
@@ -241,8 +272,10 @@ func _next_step() -> void:
 		"car":
 			mission_car = Vehicle.new()
 			mission_car.paint = step["paint"]
+			mission_car.kind = step.get("kind", &"berline")
 			get_parent().add_child(mission_car)
-			mission_car.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), resolve_step(step["at"]) + Vector3.UP * 0.6)
+			mission_car.global_transform = pose_step(step["at"]).translated_local(Vector3(-1.6, 0.6, 0.0)) # voie de droite
+			mission_car.add_to_group(&"needs_ground")
 			_spawned.append(mission_car)
 		"goto", "deliver":
 			goal = resolve_step(step["at"])
@@ -253,28 +286,47 @@ func _next_step() -> void:
 			_spawn_gang(resolve_step(step["at"]), int(step["count"]))
 		"destroy":
 			_spawn_runner(step["at"], float(step["speed"]))
+		"switch":
+			mission_car = null
+			if int(step["hero"]) != player.hero:
+				hud.switcher.place(int(step["hero"]), resolve_step(step["at"]))
+				hud.switcher.switch_to(int(step["hero"]))
 		"lose", "survive":
 			if int(step.get("stars", 0)) > 0:
 				police.alert(int(step["stars"]))
 
 
-## Position d'une étape : ville "in" si précisée, sinon celle de la mission.
-func resolve_step(local: Vector2) -> Vector3:
+## Rue d'une étape : ville "in" si précisée, sinon celle de la mission.
+func pose_step(local: Vector2) -> Transform3D:
 	var c := world.cities[int(step["in"])] if step.has("in") else _city
-	return c.street_point(local)
+	return c.street_pose(local)
+
+
+func resolve_step(local: Vector2) -> Vector3:
+	return pose_step(local).origin
 
 
 func _succeed() -> void:
 	var reward := int(active["reward"])
-	money += reward
+	if int(active.get("hero", player.hero)) == MissionData.TRIO:
+		for i: int in 3:
+			wallets[i] += reward # chacun sa part
+	else:
+		money += reward
 	hud.banner("MISSION RÉUSSIE", 4.0, "+%d €" % reward)
 	GameInput.rumble(0.3, 0.2, 0.3)
 	if active.has("contact"):
-		story_index += 1
+		done.append(active["title"])
 		if active.has("sms"):
 			receive(String(active["sms"]))
 		if story_done():
-			hud.banner("FIN", 8.0, "Loïc Kerjean a traversé l'Hexagone. Merci d'avoir joué.")
+			hud.banner("FIN", 8.0, "Les Tilleuls, les Cigales et les Ajoncs sont toujours debout. Merci d'avoir joué.")
+		elif next_mission(player.hero).is_empty():
+			var busy := PackedStringArray()
+			for i: int in 3:
+				if not next_mission(i).is_empty():
+					busy.append(Heroes.LIST[i]["name"])
+			hud.toast("On a besoin de toi ailleurs : maintiens croix bas (Tab) pour jouer %s." % " ou ".join(busy), 7.0)
 	else:
 		jobs_done += 1
 	_end()
@@ -311,20 +363,16 @@ func _spawn_gang(at: Vector3, count: int) -> void:
 		ped.city = _city
 		get_parent().add_child(ped)
 		var a := TAU * i / count
-		ped.global_position = at + Vector3(cos(a) * 5.0, 0.3, sin(a) * 2.5) # sur la chaussée, de part et d'autre
+		ped.global_position = at + Vector3(cos(a) * 2.5, 0.3, sin(a) * 2.5)
+		ped.go_home()
 		targets.append(ped)
 		_spawned.append(ped)
 
 
 func _spawn_runner(local: Vector2, speed: float) -> void:
 	var c := world.cities[int(step["in"])] if step.has("in") else _city
-	var n := c.nearest_node(local)
-	var heading := Vector2i(1, 0)
-	for d: Vector2i in CityGenerator.DIRS:
-		if c.can_drive(n, n + d):
-			heading = d
-			break
-	var car := traffic.spawn_car(c, n, heading, Color(0.55, 0.05, 0.05), AIDriver.Mode.CRUISE)
+	var car := traffic.spawn_car(c, c.nearest_leg(local), 6.0, Color(0.55, 0.05, 0.05), AIDriver.Mode.CRUISE)
+	car.add_to_group(&"needs_ground")
 	car.ai.cruise_speed = speed
 	car.ai.reckless = true
 	targets.append(car)

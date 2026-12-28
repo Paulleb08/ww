@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Construit Hexagone_GTA.dmg : auto-test → export Godot (macOS, universel, signé ad hoc)
+# Construit Hexagone_GTA.dmg : auto-test → export Godot (macOS Apple Silicon, signé ad hoc)
 # → Hexagone.app → image disque avec un raccourci vers /Applications (glisser-déposer).
 #
 # Usage : scripts/build_dmg.sh [--skip-tests]
-#   GODOT=/chemin/vers/Godot   exécutable Godot 4.3+ (sinon : godot4, godot, /Applications/Godot.app)
+#   GODOT=/chemin/vers/Godot   exécutable Godot 4.7+ (sinon : godot4, godot, /Applications/Godot.app)
 #   OUT=/dossier               où écrire le .dmg (défaut : racine du projet)
 #
 # Prérequis : modèles d'export Godot de la même version (Éditeur → Gérer les modèles d'export).
-# Sur macOS le .dmg est créé avec hdiutil (UDZO compressé). Sous Linux, repli sur une image
-# hybride ISO/HFS+ (xorriso) que macOS monte aussi. genisoimage est écarté : son HFS perd les droits Unix.
+# Sur macOS le .dmg est créé avec hdiutil (UDZO compressé) ; sous Linux, le même format est écrit
+# par scripts/make_dmg.py (xorriso + fsck.hfsplus).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,12 +35,12 @@ if [[ -z "${GODOT:-}" ]]; then
 	done
 fi
 [[ -n "${GODOT:-}" && -x "$GODOT" ]] || die "Godot introuvable. Indiquez-le : GODOT=/Applications/Godot.app/Contents/MacOS/Godot $0"
-VERSION="$("$GODOT" --version | tail -n 1)" # ex. 4.3.stable.official.77dcf97d8
+VERSION="$("$GODOT" --version | tail -n 1)" # ex. 4.7.2.stable.official.xxxxxxxxx
 [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+) ]] || die "version de Godot illisible : $VERSION"
-if (( BASH_REMATCH[1] < 4 || (BASH_REMATCH[1] == 4 && BASH_REMATCH[2] < 3) )); then
-	die "Godot 4.3 ou plus requis (trouvé : $VERSION)"
+if (( BASH_REMATCH[1] < 4 || (BASH_REMATCH[1] == 4 && BASH_REMATCH[2] < 7) )); then
+	die "Godot 4.7 ou plus requis (trouvé : $VERSION)"
 fi
-TEMPLATE_VERSION="$(sed -E 's/^([0-9]+(\.[0-9]+)+\.[a-z]+[0-9]*)\..*$/\1/' <<<"$VERSION")" # 4.3.stable
+TEMPLATE_VERSION="$(sed -E 's/^([0-9]+(\.[0-9]+)+\.[a-z]+[0-9]*)\..*$/\1/' <<<"$VERSION")" # 4.7.2.stable
 if [[ "$(uname)" == "Darwin" ]]; then
 	TEMPLATES="$HOME/Library/Application Support/Godot/export_templates/$TEMPLATE_VERSION"
 else
@@ -55,7 +55,7 @@ cd "$ROOT"
 
 # --- Auto-test -----------------------------------------------------------------------------------
 if (( SKIP_TESTS == 0 )); then
-	step "Auto-test (jalons 1 à 4)"
+	step "Auto-test "
 	LOG="$(mktemp)"
 	if ! "$GODOT" --headless --path "$ROOT" res://tests/selftest.tscn >"$LOG" 2>&1; then
 		grep -E 'FAIL|SCRIPT ERROR|selftest :' "$LOG" >&2 || tail -n 20 "$LOG" >&2
@@ -66,7 +66,7 @@ if (( SKIP_TESTS == 0 )); then
 fi
 
 # --- Export --------------------------------------------------------------------------------------
-step "Export macOS (universel, signature ad hoc)"
+step "Export macOS (Apple Silicon)"
 rm -rf "$BUILD"
 mkdir -p "$BUILD/app" "$BUILD/dmg" "$OUT"
 "$GODOT" --headless --path "$ROOT" --export-release "macOS" "$BUILD/Hexagone.zip"
@@ -82,8 +82,12 @@ mv "$EXPORTED" "$BUILD/dmg/$APP"
 chmod +x "$BUILD/dmg/$APP/Contents/MacOS/"*
 if command -v codesign >/dev/null 2>&1; then
 	xattr -cr "$BUILD/dmg/$APP" 2>/dev/null || true
+	lipo "$BUILD/dmg/$APP/Contents/MacOS/Hexagone" -thin arm64 -output "$BUILD/arm64" && mv "$BUILD/arm64" "$BUILD/dmg/$APP/Contents/MacOS/Hexagone"
+	chmod +x "$BUILD/dmg/$APP/Contents/MacOS/Hexagone"
 	codesign --force --deep --sign - "$BUILD/dmg/$APP" # ad hoc : obligatoire sur Apple Silicon
-	codesign --verify --deep "$BUILD/dmg/$APP"
+	codesign --verify --deep --strict "$BUILD/dmg/$APP"
+else
+	python3 "$ROOT/scripts/sign_adhoc.py" "$BUILD/dmg/$APP" # la signature SHA-1 de Godot est refusée par macOS
 fi
 
 # --- Image disque --------------------------------------------------------------------------------
@@ -93,12 +97,10 @@ rm -f "$DMG"
 if command -v hdiutil >/dev/null 2>&1; then
 	hdiutil create -volname "Hexagone" -srcfolder "$BUILD/dmg" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
 	hdiutil verify "$DMG" >/dev/null
-elif command -v xorriso >/dev/null 2>&1; then
-	# HFS+ : garde le bit exécutable et le lien Applications ; UTF-8 pour le « À » du nom du binaire.
-	echo "hdiutil absent (pas sur macOS) : image hybride ISO/HFS+ non compressée."
-	LC_ALL=C.UTF-8 xorriso -as mkisofs -quiet -input-charset utf-8 -V Hexagone -R -hfsplus -o "$DMG" "$BUILD/dmg" 2>&1 | grep -v "character set" || true
+elif command -v xorriso >/dev/null 2>&1 && command -v fsck.hfsplus >/dev/null 2>&1; then
+	python3 "$ROOT/scripts/make_dmg.py" "$BUILD/dmg" "$DMG" Hexagone
 else
-	die "ni hdiutil (macOS) ni xorriso (Linux : apt install xorriso) : impossible de créer l'image disque"
+	die "ni hdiutil (macOS) ni xorriso et fsck.hfsplus (Linux : apt install xorriso hfsprogs) : impossible de créer l'image disque"
 fi
 [[ -s "$DMG" ]] || die "image disque vide"
 echo

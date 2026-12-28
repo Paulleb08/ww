@@ -11,6 +11,7 @@ var radio: Radio
 var missions: Missions
 var phone: Phone
 var radar: Radar
+var switcher: Switcher
 
 var _info: Label
 var _top: Label
@@ -27,6 +28,7 @@ var _toast_time: float = 0.0
 var _lines: Array[Array] = [] # [qui, texte, durée]
 var _line_time: float = 0.0
 var _station: int = -2
+var _news_time: float = 20.0
 
 
 func _ready() -> void:
@@ -52,6 +54,9 @@ func _ready() -> void:
 	phone = Phone.new()
 	phone.hud = self
 	add_child(phone)
+	switcher = Switcher.new()
+	switcher.hud = self
+	add_child(switcher)
 
 
 func banner(title: String, duration: float, sub: String = "") -> void:
@@ -85,13 +90,20 @@ func _process(delta: float) -> void:
 	if radio.station != _station:
 		_station = radio.station
 		toast(radio.station_name(), 3.0 if player.vehicle != null else 0.0)
+	if radio.station >= 0 and missions.active.is_empty():
+		_news_time -= delta
+		if _news_time <= 0.0:
+			_news_time = 70.0
+			var line := radio.news()
+			say(Radio.STATIONS[radio.station]["name"], line, 2.0 + line.length() * 0.05)
 
 	_objective.text = missions.objective
 	_timer.visible = missions.time_left >= 0.0
 	_timer.text = "%d:%02d" % [floori(missions.time_left / 60.0), int(missions.time_left) % 60]
 	_stars.text = "★".repeat(police.level) + "☆".repeat(5 - police.level) + "\n" + police.tier_name()
 	_stars.modulate.a = 1.0 if police.seen or police.level == 0 or fmod(Time.get_ticks_msec() / 400.0, 2.0) < 1.0 else 0.35 # clignote hors de vue
-	var top := "%s €" % _thousands(missions.money)
+	var top := "%s   %s €" % [Heroes.LIST[player.hero]["name"], _thousands(missions.money)]
+	_top.modulate = (Heroes.LIST[player.hero]["color"] as Color).lerp(Color.WHITE, 0.45)
 	var v := player.vehicle
 	if v == null:
 		var i := player.weapon_index

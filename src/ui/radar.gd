@@ -1,7 +1,6 @@
 class_name Radar
 extends Control
-## Radar circulaire orienté comme la caméra : rues de la ville (tronçons carrossables), eau,
-## autoroutes, balises (mission en jaune, cibles en rouge, police en bleu/rouge) ramenées au bord
+## Radar circulaire orienté comme la caméra : vraie carte de la ville, autoroutes, itinéraire GPS, balises (mission en jaune, autres héros à leur couleur, cibles en rouge, police en bleu/rouge) ramenées au bord
 ## quand elles sont hors de portée. Anneau santé (gauche, vert) / gilet (droite, bleu).
 
 const RADIUS: float = 110.0
@@ -12,6 +11,8 @@ var hud: Hud
 var _yaw: float = 0.0
 var _circle := PackedVector2Array()
 var _scale: float = 1.5 # m par pixel
+var _gps := PackedVector2Array() # coordonnées monde (x, z)
+var _gps_time: float = 0.0
 
 
 func _ready() -> void:
@@ -30,6 +31,10 @@ func _process(delta: float) -> void:
 	if cam != null:
 		_yaw = cam.global_rotation.y
 	_scale = lerpf(_scale, 2.6 if hud.player.vehicle != null else 1.4, 2.0 * delta) # dézoome en voiture
+	_gps_time -= delta
+	if _gps_time <= 0.0:
+		_gps_time = 2.0
+		_find_route()
 	queue_redraw()
 
 
@@ -49,28 +54,26 @@ func _draw() -> void:
 		var b := city.bounds()
 		if not b.grow(reach).has_point(Vector2(focus.x, focus.z)):
 			continue
-		for r: Rect2 in city.water_rects():
-			var pts := PackedVector2Array()
-			for corner: Vector2 in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
-				pts.append(c + to_radar(city.to_global(Vector3(corner.x, 0.0, corner.y))))
-			for clipped: PackedVector2Array in Geometry2D.intersect_polygons(pts, _circle):
-				draw_colored_polygon(clipped, Color(0.12, 0.25, 0.4, 0.8))
-		var near := city.nearest_node(Vector2(city.to_local(focus).x, city.to_local(focus).z))
-		var span := ceili(reach / city.pitch)
-		for x: int in range(near.x - span, near.x + span + 1):
-			for y: int in range(near.y - span, near.y + span + 1):
-				var n := Vector2i(x, y)
-				for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
-					if city.can_drive(n, n + d):
-						_segment(c, city, n, n + d, city.street / _scale)
-	for h: Array in World.HIGHWAYS:
-		var a := to_radar(Vector3((h[1] as Vector2).x, 0.0, (h[1] as Vector2).y))
-		var z := to_radar(Vector3((h[2] as Vector2).x, 0.0, (h[2] as Vector2).y))
-		_line(c, a, z, Color(0.75, 0.7, 0.55), maxf(World.HIGHWAY_WIDTH / _scale, 2.0))
+		var origin := c + to_radar(city.position)
+		var pts := PackedVector2Array()
+		for corner: Vector2 in [Vector2.ZERO, Vector2(b.size.x, 0.0), b.size, Vector2(0.0, b.size.y)]:
+			pts.append(origin + corner.rotated(-_yaw) / _scale)
+		for clipped: PackedVector2Array in Geometry2D.intersect_polygons(pts, _circle):
+			var uv := PackedVector2Array()
+			for p: Vector2 in clipped:
+				uv.append((p - origin).rotated(_yaw) * _scale / b.size)
+			draw_polygon(clipped, PackedColorArray([Color(1.0, 1.0, 1.0, 0.92)]), uv, city.chart)
+	for h: Array in world.highways:
+		_polyline(c, h[1], Color(0.75, 0.7, 0.55), maxf(World.HIGHWAY_WIDTH / _scale, 2.0))
+	_polyline(c, _gps, Color(1.0, 0.8, 0.15, 0.9), 4.0)
 	# Balises
 	var m := hud.missions
-	if m.active.is_empty() and m.next_start() != Vector3.INF:
-		_blip(c, m.next_start(), Color(1.0, 0.78, 0.1), 7.0)
+	var hero := hud.player.hero
+	for i: int in Heroes.LIST.size():
+		if i != hero and is_instance_valid(hud.switcher.others[i]):
+			_blip(c, hud.switcher.others[i].global_position, Heroes.LIST[i]["color"], 4.5, false)
+	if m.active.is_empty() and m.next_start(hero) != Vector3.INF:
+		_blip(c, m.next_start(hero), Color(1.0, 0.78, 0.1), 7.0)
 	if m.goal != Vector3.INF:
 		_blip(c, m.goal, Color(1.0, 0.85, 0.2), 7.0)
 	for t: Node3D in m.targets:
@@ -95,10 +98,26 @@ func _draw() -> void:
 	draw_arc(c, RADIUS, 0.0, TAU, 64, Color(0.0, 0.0, 0.0, 0.9), 2.0)
 
 
-func _segment(c: Vector2, city: CityGenerator, a: Vector2i, b: Vector2i, width: float) -> void:
-	var pa := city.node_point(a)
-	var pb := city.node_point(b)
-	_line(c, to_radar(city.to_global(Vector3(pa.x, 0.0, pa.y))), to_radar(city.to_global(Vector3(pb.x, 0.0, pb.y))), Color(0.5, 0.52, 0.5), maxf(width, 1.5))
+func _polyline(c: Vector2, pts: PackedVector2Array, color: Color, width: float) -> void:
+	for k: int in pts.size() - 1:
+		_line(c, to_radar(Vector3(pts[k].x, 0.0, pts[k].y)), to_radar(Vector3(pts[k + 1].x, 0.0, pts[k + 1].y)), color, width)
+
+
+## Itinéraire vers l'objectif (ou la prochaine mission), dans la ville du joueur ; recalculé toutes les deux secondes.
+func _find_route() -> void:
+	_gps.clear()
+	var m := hud.missions
+	var goal := m.goal if not m.active.is_empty() else m.next_start(hud.player.hero)
+	var i := hud.world.city_index_at(hud.player.global_position)
+	if i < 0 or goal == Vector3.INF or i != hud.world.city_index_at(goal):
+		return
+	var city := hud.world.cities[i]
+	var from := city.to_local(hud.player.global_position)
+	var to := city.to_local(goal)
+	var body: Node3D = hud.player.vehicle if hud.player.vehicle != null else null
+	var fwd := Vector2(body.global_basis.z.x, body.global_basis.z.z) if body != null else Vector2.ZERO
+	for p: Vector2 in city.route(Vector2(from.x, from.z), Vector2(to.x, to.z), fwd):
+		_gps.append(p + city.bounds().position)
 
 
 ## Segment (coordonnées radar) coupé au bord du cercle.
